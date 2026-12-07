@@ -18,8 +18,15 @@ log = logging.getLogger(__name__)
 
 COMPONENTS = ("house", "heat_pump", "washer_dryer", "rest")
 QUANTILES = (0.1, 0.5, 0.9)
-PARAMS = dict(n_estimators=300, learning_rate=0.06, num_leaves=31, min_child_samples=40,
-              subsample=0.8, subsample_freq=1, colsample_bytree=0.8, verbose=-1, n_jobs=3)
+# Native LightGBM API (no scikit-learn dependency).
+PARAMS = dict(learning_rate=0.06, num_leaves=31, min_data_in_leaf=40, bagging_fraction=0.8,
+              bagging_freq=1, feature_fraction=0.8, verbose=-1, num_threads=3)
+ROUNDS = 300
+
+
+def _fit(X: pd.DataFrame, y: pd.Series, alpha: float) -> lgb.Booster:
+    params = {**PARAMS, "objective": "quantile", "alpha": alpha}
+    return lgb.train(params, lgb.Dataset(X, label=y.to_numpy()), num_boost_round=ROUNDS)
 DAY = pd.Timedelta(days=1)
 
 
@@ -60,7 +67,7 @@ def features(idx: pd.DatetimeIndex, weather: pd.DataFrame, y: pd.Series, tz: str
 class ComponentModel:
     def __init__(self, name: str):
         self.name = name
-        self.models: dict[float, lgb.LGBMRegressor] = {}
+        self.models: dict[float, lgb.Booster] = {}
         self.backtest: dict = {}
         self.n_train = 0
 
@@ -74,7 +81,7 @@ class ComponentModel:
         cut = y.index.max() - pd.Timedelta(days=holdout_days)
         tr, te = y.index <= cut, y.index > cut
         if te.sum() > 96 and tr.sum() > 96 * 14:
-            m = lgb.LGBMRegressor(objective="quantile", alpha=0.5, **PARAMS).fit(X[tr], y[tr])
+            m = _fit(X[tr], y[tr], 0.5)
             p = np.clip(m.predict(X[te]), 0, None) if self.name != "rest" else m.predict(X[te])
             yt = y[te].to_numpy()
             naive = X.loc[te, "lag_7d"].to_numpy()
@@ -87,7 +94,7 @@ class ComponentModel:
                 "days": holdout_days,
             }
         for q in QUANTILES:
-            self.models[q] = lgb.LGBMRegressor(objective="quantile", alpha=q, **PARAMS).fit(X, y)
+            self.models[q] = _fit(X, y, q)
         log.info("%s: trained on %d slots, backtest %s", self.name, self.n_train, self.backtest)
 
     def predict(self, X: pd.DataFrame) -> pd.DataFrame:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+- Fix: training failed because scikit-learn was missing; now uses LightGBM's native API.
+- A failed first training no longer stops the add-on; it retries in the next cycle.
+
 ## 0.1.0
 - First version: house (excl. EV), heat pump, washer + dryer and rest forecasts, 48 h in 15-min steps, P10/P50/P90.
 - Data from HA statistics (Energy dashboard sources, Tibber fallback before the P1), Open-Meteo weather.

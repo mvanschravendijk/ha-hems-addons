@@ -57,9 +57,14 @@ def main():
     status = {"version": VERSION, "sources": src.as_dict()}
     last_train_day = store.get_meta("last_train_day")
     if not engine.models:
-        status["last_train"] = engine.train(utcnow())
-        last_train_day = utcnow().tz_convert(tz).date().isoformat()
-        store.set_meta("last_train_day", last_train_day)
+        try:
+            status["last_train"] = engine.train(utcnow())
+            last_train_day = utcnow().tz_convert(tz).date().isoformat()
+            store.set_meta("last_train_day", last_train_day)
+        except Exception as exc:  # keep running; the loop retries training
+            log.error("initial training failed: %s\n%s", exc, traceback.format_exc())
+            status["error"] = f"training: {exc}"
+            last_train_day = None
     while True:
         now = utcnow()
         try:
