@@ -54,8 +54,9 @@ class Engine:
             self.models = trained
             M.save(self.models, self.model_path)
         summary = {c: {"rows": m.n_train, **m.backtest} for c, m in self.models.items()}
-        self.store.set_meta("last_train", {"at": now.isoformat(), "models": summary})
-        return summary
+        result = {"at": now.isoformat(), "models": summary}
+        self.store.set_meta("last_train", result)
+        return result
 
     # ---------------- forecast cycle ----------------
     def forecast(self, now: pd.Timestamp) -> dict[str, pd.DataFrame]:

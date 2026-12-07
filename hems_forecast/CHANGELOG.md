@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+- Status sensor: `last_train` now includes the training time (`at`) and survives restarts.
+- Removed a pandas deprecation warning in the scheduler.
+
 ## 0.1.1
 - Fix: training failed because scikit-learn was missing; now uses LightGBM's native API.
 - A failed first training no longer stops the add-on; it retries in the next cycle.

@@ -54,7 +54,7 @@ def main():
     last_weather = time.monotonic()
 
     engine = Engine(store, src, tz, cfg.regime_dates, cfg.history_days, DATA_DIR / "models.pkl")
-    status = {"version": VERSION, "sources": src.as_dict()}
+    status = {"version": VERSION, "sources": src.as_dict(), "last_train": store.get_meta("last_train")}
     last_train_day = store.get_meta("last_train_day")
     if not engine.models:
         try:
@@ -101,8 +101,9 @@ def main():
             pub.state("forecaster_status", "error", status)
 
         # next run: 1 minute after the next quarter (statistics are then complete)
-        nxt = (utcnow().floor("15min") + pd.Timedelta(minutes=16))
-        wake.wait(max(5.0, (nxt - utcnow()).total_seconds()))
+        t = time.time()
+        nxt = (t // 900 + 1) * 900 + 60
+        wake.wait(max(5.0, nxt - t))
         wake.clear()
 
 
