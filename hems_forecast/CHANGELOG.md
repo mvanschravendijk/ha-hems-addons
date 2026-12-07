@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.3
+- New option `solar_incomplete_until`: before this moment not all inverters were measured, so house and rest load are too low whenever the sun shines. Those sunny slots are left out of training for house and rest (no estimated data). Night and dark hours are kept.
+
 ## 0.1.2
 - Status sensor: `last_train` now includes the training time (`at`) and survives restarts.
 - Removed a pandas deprecation warning in the scheduler.

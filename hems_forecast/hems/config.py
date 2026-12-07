@@ -8,7 +8,7 @@ from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("HEMS_DATA", "/data"))
 OPTIONS_PATH = Path(os.environ.get("HEMS_OPTIONS", DATA_DIR / "options.json"))
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 
 
 @dataclass
@@ -20,6 +20,7 @@ class Config:
     grid_import_fallback: list[str] = field(default_factory=list)
     grid_export_fallback: list[str] = field(default_factory=list)
     regime_dates: list[str] = field(default_factory=list)
+    solar_incomplete_until: str = ""
     history_days: int = 400
     train_hour: int = 3
     mqtt_prefix: str = "hems"

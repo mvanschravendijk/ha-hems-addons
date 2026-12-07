@@ -161,6 +161,7 @@ def component_actuals(store: Store, src: Sources, start: pd.Timestamp, end: pd.T
 
     df = pd.DataFrame(index=idx)
     df["total"] = total
+    df["solar"] = solar if isinstance(solar, pd.Series) else pd.Series(0.0, index=idx)
     df["ev"] = ev
     df["house"] = total - ev
     df["heat_pump"] = hp

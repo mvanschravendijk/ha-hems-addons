@@ -53,7 +53,8 @@ def main():
     weather.update(store, lat, lon, cfg.history_days)
     last_weather = time.monotonic()
 
-    engine = Engine(store, src, tz, cfg.regime_dates, cfg.history_days, DATA_DIR / "models.pkl")
+    engine = Engine(store, src, tz, cfg.regime_dates, cfg.history_days, DATA_DIR / "models.pkl",
+                    cfg.solar_incomplete_until)
     status = {"version": VERSION, "sources": src.as_dict(), "last_train": store.get_meta("last_train")}
     last_train_day = store.get_meta("last_train_day")
     if not engine.models:

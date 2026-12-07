@@ -25,11 +25,13 @@ def _kw(v):
 
 class Engine:
     def __init__(self, store: Store, src: Sources, tz: str, regime_dates: list[str], history_days: int,
-                 model_path):
+                 model_path, solar_incomplete_until: str = ""):
         self.store, self.src, self.tz = store, src, tz
         self.regimes = [pd.Timestamp(d).tz_convert("UTC") for d in regime_dates]
         self.history_days = history_days
         self.model_path = model_path
+        self.solar_incomplete_until = (pd.Timestamp(solar_incomplete_until).tz_convert("UTC")
+                                       if solar_incomplete_until else None)
         self.models: dict[str, M.ComponentModel] = M.load(model_path) or {}
 
     def actuals(self, now: pd.Timestamp, days: float) -> pd.DataFrame:
@@ -39,6 +41,14 @@ class Engine:
     def train(self, now: pd.Timestamp) -> dict:
         act = self.actuals(now, self.history_days)
         w = weather.q15(self.store)
+        masked = 0
+        if self.solar_incomplete_until is not None:
+            # Before this date not every inverter was measured: in slots with sun the
+            # house/rest load is too low. Leave those slots out (no estimates).
+            bad = (act.index < self.solar_incomplete_until) & (act["solar"] > 0.005)
+            act.loc[bad, ["house", "rest"]] = np.nan
+            masked = int(bad.sum())
+            log.info("left out %d sunny slots before %s for house/rest", masked, self.solar_incomplete_until)
         trained = {}
         for c in M.COMPONENTS:
             y = act[c]
@@ -54,7 +64,7 @@ class Engine:
             self.models = trained
             M.save(self.models, self.model_path)
         summary = {c: {"rows": m.n_train, **m.backtest} for c, m in self.models.items()}
-        result = {"at": now.isoformat(), "models": summary}
+        result = {"at": now.isoformat(), "models": summary, "solar_incomplete_slots_left_out": masked}
         self.store.set_meta("last_train", result)
         return result
 
