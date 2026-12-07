@@ -1,0 +1,105 @@
+"""Add-on entry point: sync data, train nightly, forecast every 15 min."""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import traceback
+
+import pandas as pd
+
+from . import weather
+from .config import DATA_DIR, VERSION, load_config
+from .data import resolve_sources, sync
+from .engine import Engine
+from .ha_client import HAClient
+from .publish import Publisher, mqtt_service
+from .model import COMPONENTS
+from .store import Store
+
+log = logging.getLogger("hems")
+
+
+def utcnow() -> pd.Timestamp:
+    return pd.Timestamp.now(tz="UTC")
+
+
+def main():
+    cfg = load_config()
+    logging.basicConfig(level=cfg.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    log.info("HEMS Forecaster %s starting", VERSION)
+
+    ha = HAClient()
+    hacfg = ha.get_config()
+    lat, lon, tz = hacfg["latitude"], hacfg["longitude"], hacfg.get("time_zone", "Europe/Amsterdam")
+    store = Store(DATA_DIR / "hems.db")
+    src = resolve_sources(ha, cfg)
+
+    wake = threading.Event()
+    commands: list[str] = []
+
+    def on_command(cmd: str):
+        commands.append(cmd)
+        wake.set()
+
+    pub = Publisher(cfg.mqtt_prefix, on_command)
+    pub.connect(mqtt_service())
+    pub.discovery(COMPONENTS)
+
+    # initial history
+    first = store.get_meta("history_synced") is None
+    sync(ha, store, src, cfg.history_days if first else 3)
+    store.set_meta("history_synced", utcnow().isoformat())
+    weather.update(store, lat, lon, cfg.history_days)
+    last_weather = time.monotonic()
+
+    engine = Engine(store, src, tz, cfg.regime_dates, cfg.history_days, DATA_DIR / "models.pkl")
+    status = {"version": VERSION, "sources": src.as_dict()}
+    last_train_day = store.get_meta("last_train_day")
+    if not engine.models:
+        status["last_train"] = engine.train(utcnow())
+        last_train_day = utcnow().tz_convert(tz).date().isoformat()
+        store.set_meta("last_train_day", last_train_day)
+    while True:
+        now = utcnow()
+        try:
+            if commands and "retrain" in commands:
+                last_train_day = None
+            if commands and "resync" in commands:
+                sync(ha, store, src, cfg.history_days)
+            commands.clear()
+
+            sync(ha, store, src, 1)
+            if time.monotonic() - last_weather > 3600:
+                weather.update(store, lat, lon, cfg.history_days)
+                last_weather = time.monotonic()
+                store.prune_5min(int(now.timestamp()) - 12 * 86400)
+
+            local = now.tz_convert(tz)
+            today = local.date().isoformat()
+            if last_train_day != today and (local.hour >= cfg.train_hour or last_train_day is None):
+                t0 = time.monotonic()
+                status["last_train"] = engine.train(now)
+                status["train_seconds"] = round(time.monotonic() - t0, 1)
+                last_train_day = today
+                store.set_meta("last_train_day", today)
+
+            t0 = time.monotonic()
+            status["scores"] = engine.cycle(now, pub)
+            status["last_run"] = now.isoformat()
+            status["run_seconds"] = round(time.monotonic() - t0, 1)
+            status.pop("error", None)
+            pub.state("forecaster_status", "ok", status)
+        except Exception as exc:
+            log.error("cycle failed: %s\n%s", exc, traceback.format_exc())
+            status["error"] = str(exc)
+            pub.state("forecaster_status", "error", status)
+
+        # next run: 1 minute after the next quarter (statistics are then complete)
+        nxt = (utcnow().floor("15min") + pd.Timedelta(minutes=16))
+        wake.wait(max(5.0, (nxt - utcnow()).total_seconds()))
+        wake.clear()
+
+
+if __name__ == "__main__":
+    main()

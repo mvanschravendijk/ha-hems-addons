@@ -1,0 +1,7 @@
+numpy>=1.26,<3
+pandas>=2.2,<3
+lightgbm>=4.3,<5
+requests>=2.31,<3
+websocket-client>=1.7,<2
+paho-mqtt>=2.0,<3
+holidays>=0.50

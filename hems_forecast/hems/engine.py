@@ -1,0 +1,123 @@
+"""Training, the 15-minute forecast cycle, freezing and scoring."""
+from __future__ import annotations
+
+import logging
+import math
+
+import numpy as np
+import pandas as pd
+
+from . import model as M
+from . import weather
+from .data import Sources, component_actuals
+from .store import HORIZONS_H, Store
+
+log = logging.getLogger(__name__)
+SLOTS = 196  # 49 h stored, so a 48-h-ahead value exists for every slot
+PUBLISH = 192  # 48 h published
+
+
+def _kw(v):
+    """kWh per 15 min → kW, rounded, NaN → None (valid JSON)."""
+    return [None if (x is None or (isinstance(x, float) and math.isnan(x))) else round(float(x) * 4, 3)
+            for x in v]
+
+
+class Engine:
+    def __init__(self, store: Store, src: Sources, tz: str, regime_dates: list[str], history_days: int,
+                 model_path):
+        self.store, self.src, self.tz = store, src, tz
+        self.regimes = [pd.Timestamp(d).tz_convert("UTC") for d in regime_dates]
+        self.history_days = history_days
+        self.model_path = model_path
+        self.models: dict[str, M.ComponentModel] = M.load(model_path) or {}
+
+    def actuals(self, now: pd.Timestamp, days: float) -> pd.DataFrame:
+        return component_actuals(self.store, self.src, now - pd.Timedelta(days=days), now)
+
+    # ---------------- training ----------------
+    def train(self, now: pd.Timestamp) -> dict:
+        act = self.actuals(now, self.history_days)
+        w = weather.q15(self.store)
+        trained = {}
+        for c in M.COMPONENTS:
+            y = act[c]
+            X = M.features(act.index, w, y, self.tz, self.regimes)
+            cm = M.ComponentModel(c)
+            try:
+                cm.fit(X, y)
+            except ValueError as exc:
+                log.warning("skip %s: %s", c, exc)
+                continue
+            trained[c] = cm
+        if trained:
+            self.models = trained
+            M.save(self.models, self.model_path)
+        summary = {c: {"rows": m.n_train, **m.backtest} for c, m in self.models.items()}
+        self.store.set_meta("last_train", {"at": now.isoformat(), "models": summary})
+        return summary
+
+    # ---------------- forecast cycle ----------------
+    def forecast(self, now: pd.Timestamp) -> dict[str, pd.DataFrame]:
+        issue = now.floor("15min")
+        idx = pd.date_range(issue, periods=SLOTS, freq="15min", tz="UTC")
+        hist = self.actuals(now, 10)
+        w = weather.q15(self.store)
+        out = {}
+        for c, cm in self.models.items():
+            y = hist[c]
+            X = M.features(idx, w, y, self.tz, self.regimes)
+            fc = cm.predict(X)
+            self.store.put_forecast(int(issue.timestamp()), c, fc)
+            out[c] = fc
+        return out
+
+    def score(self, now: pd.Timestamp, component: str, act: pd.DataFrame) -> dict:
+        """Horizon-shifted forecasts for the last 48 h (dashboard) and
+        error metrics over the last 7 days."""
+        end = now.floor("15min")
+        s7, s2 = end - pd.Timedelta(days=7), end - pd.Timedelta(days=2)
+        y = act[component]
+        res = {"series": {}, "mae": {}, "coverage": {}}
+        idx2 = pd.date_range(s2, end, freq="15min", tz="UTC", inclusive="left")
+        for h in HORIZONS_H:
+            hs = self.store.horizon_series(component, int(s7.timestamp()), int(end.timestamp()), h)
+            res["series"][h] = hs["p50"].reindex(idx2) if not hs.empty else pd.Series(np.nan, index=idx2)
+            if hs.empty:
+                res["mae"][h] = None
+                res["coverage"][h] = None
+                continue
+            j = hs.join(y.rename("y"), how="inner").dropna()
+            if len(j) < 8:
+                res["mae"][h] = None
+                res["coverage"][h] = None
+                continue
+            res["mae"][h] = round(float((j.p50 - j.y).abs().mean()) * 4, 3)
+            res["coverage"][h] = round(float(((j.y >= j.p10) & (j.y <= j.p90)).mean()), 3)
+        res["actual"] = y.reindex(idx2)
+        res["start"] = s2
+        return res
+
+    def cycle(self, now: pd.Timestamp, pub=None) -> dict:
+        fcs = self.forecast(now)
+        act = self.actuals(now, 8)
+        summary = {}
+        for c, fc in fcs.items():
+            sc = self.score(now, c, act)
+            summary[c] = {"mae": sc["mae"], "coverage": sc["coverage"]}
+            if pub is None:
+                continue
+            fc = fc.iloc[:PUBLISH]
+            pub.state(f"forecast_{c}", round(float(fc.p50.iloc[0]) * 4, 3), {
+                "issued": fc.index[0].isoformat(), "start": fc.index[0].isoformat(), "step_min": 15,
+                "unit": "kW", "p10": _kw(fc.p10), "p50": _kw(fc.p50), "p90": _kw(fc.p90)})
+            pub.state(f"forecast_{c}_history", sc["mae"].get(24), {
+                "start": sc["start"].isoformat(), "step_min": 15, "unit": "kW",
+                "actual": _kw(sc["actual"]),
+                **{f"h{h}": _kw(sc["series"][h]) for h in HORIZONS_H},
+                **{f"mae_{h}h": sc["mae"][h] for h in HORIZONS_H},
+                "coverage_24h": sc["coverage"].get(24)})
+            for h in HORIZONS_H:
+                pub.state(f"forecast_{c}_mae_{h}h", sc["mae"][h])
+        self.store.prune_forecasts(int(now.timestamp()))
+        return summary

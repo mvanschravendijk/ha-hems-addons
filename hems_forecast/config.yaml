@@ -1,0 +1,43 @@
+name: HEMS Forecaster
+version: "0.1.0"
+slug: hems_forecast
+description: 48-hour energy forecasts (P10/P50/P90, 15-min steps) for house, heat pump, washer/dryer and rest load, published via MQTT
+url: https://github.com/mvanschravendijk/ha-hems-addons
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+services:
+  - mqtt:need
+options:
+  heat_pump: sensor.swcv_62k3_total
+  ev: ""
+  washer: ""
+  dryer: ""
+  grid_import_fallback: []
+  grid_export_fallback: []
+  regime_dates:
+    - "2026-12-01T23:00:00+01:00"
+    - "2026-12-02T21:30:00+01:00"
+  history_days: 400
+  train_hour: 3
+  mqtt_prefix: hems
+  log_level: info
+schema:
+  heat_pump: str
+  ev: str
+  washer: str
+  dryer: str
+  grid_import_fallback:
+    - str
+  grid_export_fallback:
+    - str
+  regime_dates:
+    - str
+  history_days: int(30,800)
+  train_hour: int(0,23)
+  mqtt_prefix: str
+  log_level: list(debug|info|warning|error)

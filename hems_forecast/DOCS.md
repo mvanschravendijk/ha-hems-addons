@@ -1,0 +1,72 @@
+# HEMS Forecaster
+
+48-hour forecasts in 15-minute steps (P10 / P50 / P90) for:
+
+| Component | What |
+|---|---|
+| `house` | Total home consumption **excluding EV charging** (grid import − export + solar − EV) |
+| `heat_pump` | Heat pump electricity |
+| `washer_dryer` | Washer + dryer |
+| `rest` | Everything else (house − heat pump − washer − dryer) |
+
+EV charging is planned by the EV package; it joins the forecast once the planner moves into this add-on.
+
+## How it works
+- **Data** comes from Home Assistant's own statistics: grid and solar from your **Energy dashboard** settings, Tibber's hourly statistics for the time before the P1 meter, devices from the options below. 5-minute statistics give real 15-minute detail for the last ~10 days and everything collected from now on; older hours are spread evenly over their quarters.
+- **Weather** from Open-Meteo (archived forecasts for training, the live forecast for prediction), for the location set in Home Assistant.
+- **Models**: LightGBM quantile regression per component, retrained nightly (`train_hour`). Features: time of day, weekday, Dutch holidays, season, temperature (now / 24 h / 72 h mean), solar radiation, wind, clouds, consumption 2–7 days earlier, and regime switches (`regime_dates`).
+- **Every forecast is frozen** and later compared with what actually happened, per horizon (made 1 h, 24 h and 48 h before each slot).
+
+The first start loads up to `history_days` of history and trains; on the ODROID this can take several minutes. The add-on log shows the Energy dashboard devices and the sources it chose.
+
+## Options
+| Option | Meaning |
+|---|---|
+| `heat_pump` | Energy statistic of the heat pump (default the myUplink total counter) |
+| `ev`, `washer`, `dryer` | Energy statistics; leave empty to find them by name in the Energy dashboard |
+| `grid_import_fallback`, `grid_export_fallback` | Statistics used for hours without P1 data; empty = Tibber found automatically |
+| `regime_dates` | Moments the house behaved differently afterwards (settings changes), ISO format |
+| `history_days` | Training history |
+| `train_hour` | Local hour for the nightly retrain |
+
+## Entities (via MQTT)
+Per component `<c>`:
+- `sensor.hems_forecast_<c>` – state: expected kW now; attributes `start`, `step_min`, `p10`, `p50`, `p90` (192 values, kW).
+- `sensor.hems_forecast_<c>_history` – state: MAE (kW) of the 24-h-ahead forecast over the last 7 days; attributes `start` (48 h ago), `actual`, `h1`, `h24`, `h48` (192 values, kW), `mae_1h`, `mae_24h`, `mae_48h`, `coverage_24h` (share of actual values inside P10–P90; ideally ~0.8).
+- `sensor.hems_forecast_<c>_mae_1h` / `_24h` / `_48h` – for long-term trends.
+
+Plus `sensor.hems_forecaster_status` with the last run, training backtests (MAE vs. a "same time last week" baseline) and errors.
+
+Commands: publish anything to `hems/cmd/run` (run now), `hems/cmd/retrain` or `hems/cmd/resync` (reload full history).
+
+Keep the large attributes out of the database:
+```yaml
+recorder:
+  exclude:
+    entity_globs:
+      - sensor.hems_forecast_*_history
+    entities:
+      - sensor.hems_forecast_house
+      - sensor.hems_forecast_heat_pump
+      - sensor.hems_forecast_washer_dryer
+      - sensor.hems_forecast_rest
+```
+
+## Quick check graph (apexcharts-card, HACS)
+```yaml
+type: custom:apexcharts-card
+header: {show: true, title: Huis – forecast}
+graph_span: 48h
+span: {start: minute}
+series:
+  - entity: sensor.hems_forecast_house
+    name: P50
+    data_generator: |
+      const s = new Date(entity.attributes.start).getTime();
+      return entity.attributes.p50.map((v, i) => [s + i * 900000, v]);
+  - entity: sensor.hems_forecast_house
+    name: P90
+    data_generator: |
+      const s = new Date(entity.attributes.start).getTime();
+      return entity.attributes.p90.map((v, i) => [s + i * 900000, v]);
+```

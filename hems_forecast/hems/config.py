@@ -1,0 +1,36 @@
+"""Add-on options (from /data/options.json) and paths."""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+
+DATA_DIR = Path(os.environ.get("HEMS_DATA", "/data"))
+OPTIONS_PATH = Path(os.environ.get("HEMS_OPTIONS", DATA_DIR / "options.json"))
+VERSION = "0.1.0"
+
+
+@dataclass
+class Config:
+    heat_pump: str = "sensor.swcv_62k3_total"
+    ev: str = ""
+    washer: str = ""
+    dryer: str = ""
+    grid_import_fallback: list[str] = field(default_factory=list)
+    grid_export_fallback: list[str] = field(default_factory=list)
+    regime_dates: list[str] = field(default_factory=list)
+    history_days: int = 400
+    train_hour: int = 3
+    mqtt_prefix: str = "hems"
+    log_level: str = "info"
+
+
+def load_config() -> Config:
+    cfg = Config()
+    if OPTIONS_PATH.exists():
+        raw = json.loads(OPTIONS_PATH.read_text())
+        for f in fields(Config):
+            if f.name in raw and raw[f.name] is not None:
+                setattr(cfg, f.name, raw[f.name])
+    return cfg
