@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.5
+- Fix: sensors without a value yet (e.g. the 24-h error during the first day) were sent as "unknown", which HA rejects for sensors with a unit. The history sensors stayed unavailable, so the dashboard had no measured line. Now sent as "None" (= unknown in HA).
+
 ## 0.1.4
 - Availability is re-published every cycle, so sensors cannot stay "unavailable" after a quick restart.
 - One log line per cycle with the current scores.

@@ -101,6 +101,9 @@ class Publisher:
 
     # ---------- state ----------
     def state(self, obj: str, value, attrs: dict | None = None):
-        self.client.publish(f"{self.prefix}/{obj}/state", "unknown" if value is None else str(value), retain=True)
+        # "None" is what HA's MQTT sensor understands as "no value" (state: unknown).
+        # A text like "unknown" is rejected by sensors with a unit and the entity
+        # stays unavailable – attributes included.
+        self.client.publish(f"{self.prefix}/{obj}/state", "None" if value is None else str(value), retain=True)
         if attrs is not None:
             self.client.publish(f"{self.prefix}/{obj}/attr", json.dumps(attrs, separators=(",", ":")), retain=True)
