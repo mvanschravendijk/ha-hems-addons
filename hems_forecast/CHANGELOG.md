@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+- Availability is re-published every cycle, so sensors cannot stay "unavailable" after a quick restart.
+- One log line per cycle with the current scores.
+
 ## 0.1.3
 - New option `solar_incomplete_until`: before this moment not all inverters were measured, so house and rest load are too low whenever the sun shines. Those sunny slots are left out of training for house and rest (no estimated data). Night and dark hours are kept.
 

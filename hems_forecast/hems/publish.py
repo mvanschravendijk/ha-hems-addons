@@ -96,6 +96,9 @@ class Publisher:
                              state_class="measurement", attrs=False, icon="mdi:target")
         self._sensor("forecaster_status", "Forecaster status", icon="mdi:information-outline")
 
+    def online(self):
+        self.client.publish(self.avail, "online", retain=True)
+
     # ---------- state ----------
     def state(self, obj: str, value, attrs: dict | None = None):
         self.client.publish(f"{self.prefix}/{obj}/state", "unknown" if value is None else str(value), retain=True)
