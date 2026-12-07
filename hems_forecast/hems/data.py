@@ -58,9 +58,9 @@ def resolve_sources(ha: HAClient, cfg: Config) -> Sources:
             solar.append(src["stat_energy_from"])
 
     devices = prefs.get("device_consumption", [])
-    log.info("Energy dashboard devices:")
+    log.info("Energy dashboard devices (energy / power):")
     for d in devices:
-        log.info("  %-40s %s", d.get("name") or "", d.get("stat_consumption"))
+        log.info("  %s / %s", d.get("stat_consumption"), _power_of(d) or "-")
 
     def find(option: str, pattern: str) -> str:
         if option:
@@ -75,7 +75,8 @@ def resolve_sources(ha: HAClient, cfg: Config) -> Sources:
         grid_export=[exports] if exports else [],
         solar=solar,
         heat_pump=cfg.heat_pump,
-        heat_pump_power=cfg.heat_pump_power,
+        heat_pump_power=cfg.heat_pump_power or next(
+            (_power_of(d) for d in devices if d.get("stat_consumption") == cfg.heat_pump and _power_of(d)), ""),
         ev=find(cfg.ev, r"peblar|\bev\b|laadpaal|charger"),
         washer=find(cfg.washer, r"wasmachine|washer|washing"),
         dryer=find(cfg.dryer, r"droger|dryer"),
@@ -97,6 +98,14 @@ def resolve_sources(ha: HAClient, cfg: Config) -> Sources:
 
     log.info("Resolved sources: %s", src.as_dict())
     return src
+
+
+def _power_of(device: dict) -> str:
+    """Power sensor set for a device in the Energy dashboard (newer HA versions)."""
+    for key in ("stat_rate", "stat_power", "stat_power_consumption"):
+        if device.get(key):
+            return device[key]
+    return ""
 
 
 def sync(ha: HAClient, store: Store, src: Sources, days: float, include_5min: bool = True):

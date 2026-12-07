@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.7
+- `heat_pump_power` empty now means: use the power sensor configured for the heat pump in the Energy dashboard. The log lists energy and power sensor per device.
+
 ## 0.1.6
 - New option `heat_pump_power`: heat pump energy per 15 min from the live power sensor's statistics where available, instead of the step-wise cloud counter. Takes effect for the measured line right away; for training at the next retrain.
 

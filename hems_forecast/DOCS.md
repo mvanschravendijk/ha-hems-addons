@@ -23,7 +23,7 @@ The first start loads up to `history_days` of history and trains; on the ODROID 
 | Option | Meaning |
 |---|---|
 | `heat_pump` | Energy statistic of the heat pump (default the myUplink total counter) |
-| `heat_pump_power` | Optional live power sensor of the heat pump (W/kW). Where it has statistics, the heat pump's energy per 15 min is taken from it instead of the counter – much smoother when the counter is a cloud value that moves in steps |
+| `heat_pump_power` | Live power sensor of the heat pump (W/kW). Empty = the power sensor set for the heat pump in the Energy dashboard. Where it has statistics, the heat pump's energy per 15 min is taken from it instead of the counter – much smoother when the counter is a cloud value that moves in steps |
 | `ev`, `washer`, `dryer` | Energy statistics; leave empty to find them by name in the Energy dashboard |
 | `grid_import_fallback`, `grid_export_fallback` | Statistics used for hours without P1 data; empty = Tibber found automatically |
 | `regime_dates` | Moments the house behaved differently afterwards (settings changes), ISO format |
