@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.6
+- New option `heat_pump_power`: heat pump energy per 15 min from the live power sensor's statistics where available, instead of the step-wise cloud counter. Takes effect for the measured line right away; for training at the next retrain.
+
 ## 0.1.5
 - Fix: sensors without a value yet (e.g. the 24-h error during the first day) were sent as "unknown", which HA rejects for sensors with a unit. The history sensors stayed unavailable, so the dashboard had no measured line. Now sent as "None" (= unknown in HA).
 

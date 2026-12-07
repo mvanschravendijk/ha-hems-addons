@@ -8,12 +8,13 @@ from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("HEMS_DATA", "/data"))
 OPTIONS_PATH = Path(os.environ.get("HEMS_OPTIONS", DATA_DIR / "options.json"))
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 
 
 @dataclass
 class Config:
     heat_pump: str = "sensor.swcv_62k3_total"
+    heat_pump_power: str = ""
     ev: str = ""
     washer: str = ""
     dryer: str = ""

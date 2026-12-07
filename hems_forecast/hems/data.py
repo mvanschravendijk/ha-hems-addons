@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from .config import Config
-from .ha_client import HAClient
+from .ha_client import HAClient, power_as_energy
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -24,6 +24,7 @@ class Sources:
     grid_export: list[list[str]] = field(default_factory=list)
     solar: list[str] = field(default_factory=list)               # summed, missing = 0
     heat_pump: str = ""
+    heat_pump_power: str = ""    # live power sensor; smoother than the cloud kWh counter where available
     ev: str = ""
     washer: str = ""
     dryer: str = ""
@@ -74,6 +75,7 @@ def resolve_sources(ha: HAClient, cfg: Config) -> Sources:
         grid_export=[exports] if exports else [],
         solar=solar,
         heat_pump=cfg.heat_pump,
+        heat_pump_power=cfg.heat_pump_power,
         ev=find(cfg.ev, r"peblar|\bev\b|laadpaal|charger"),
         washer=find(cfg.washer, r"wasmachine|washer|washing"),
         dryer=find(cfg.dryer, r"droger|dryer"),
@@ -105,6 +107,11 @@ def sync(ha: HAClient, store: Store, src: Sources, days: float, include_5min: bo
     if include_5min:
         m = store.put_stats("5minute", ha.statistics_change(
             ids, now - timedelta(days=min(days, 10)), now, "5minute"))
+    if src.heat_pump_power:
+        pw = [src.heat_pump_power]
+        n += store.put_stats("hour", power_as_energy(ha, pw, now - timedelta(days=days), now, "hour"))
+        if include_5min:
+            m += store.put_stats("5minute", power_as_energy(ha, pw, now - timedelta(days=min(days, 10)), now, "5minute"))
     log.info("Synced %.1f days: %d hourly, %d 5-minute rows", days, n, m)
 
 
@@ -154,6 +161,10 @@ def component_actuals(store: Store, src: Sources, start: pd.Timestamp, end: pd.T
         return s.fillna(0) if fill0 else s
 
     hp = dev(src.heat_pump, False) if src.heat_pump else pd.Series(np.nan, index=idx)
+    if src.heat_pump_power:
+        # where the live power sensor has statistics, use it (1-min updates) instead of
+        # the cloud counter that moves in 0.1 kWh steps
+        hp = dev("mean:" + src.heat_pump_power, False).combine_first(hp)
     ev = dev(src.ev, True) if src.ev else pd.Series(0.0, index=idx)   # no home charging before the Peblar
     wd = (dev(src.washer, True) if src.washer else 0) + (dev(src.dryer, True) if src.dryer else 0)
     if not isinstance(wd, pd.Series):
