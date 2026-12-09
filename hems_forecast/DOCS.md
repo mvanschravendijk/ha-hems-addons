@@ -33,7 +33,7 @@ The first start loads up to `history_days` of history and trains; on the ODROID 
 
 ## Entities (via MQTT)
 Per component `<c>`:
-- `sensor.hems_forecast_<c>` – state: expected kW now; attributes `start`, `step_min`, `p10`, `p50`, `p90` (192 values, kW).
+- `sensor.hems_forecast_<c>` – state: expected kW now; attributes `start`, `step_min`, `p10`, `p50`, `p90` (192 values, kW), and day totals in kWh: `today_so_far_kwh`, `rest_of_today_kwh`, `today_expected_kwh`, `tomorrow_kwh` (P50 sum), `tomorrow_low_kwh` / `tomorrow_high_kwh` (sums of P10 / P90 – a rough range, wider than the true range of the day total).
 - `sensor.hems_forecast_<c>_history` – state: MAE (kW) of the 24-h-ahead forecast over the last 7 days; attributes `start` (48 h ago), `actual`, `h1`, `h24`, `h48` (192 values, kW), `mae_1h`, `mae_24h`, `mae_48h`, `coverage_24h` (share of actual values inside P10–P90; ideally ~0.8).
 - `sensor.hems_forecast_<c>_mae_1h` / `_24h` / `_48h` – for long-term trends.
 

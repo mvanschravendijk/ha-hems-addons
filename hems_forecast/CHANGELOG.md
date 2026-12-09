@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.8
+- Day totals on the forecast sensors: measured today so far, expected rest of today, expected tomorrow (with a rough low/high).
+
 ## 0.1.7
 - `heat_pump_power` empty now means: use the power sensor configured for the heat pump in the Energy dashboard. The log lists energy and power sensor per device.
 

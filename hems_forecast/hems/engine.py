@@ -113,15 +113,28 @@ class Engine:
         fcs = self.forecast(now)
         act = self.actuals(now, 8)
         summary = {}
+        local_day = now.tz_convert(self.tz).normalize()
         for c, fc in fcs.items():
             sc = self.score(now, c, act)
+            # day totals (kWh) in local time: measured so far + expected rest of today, and tomorrow
+            loc = fc.index.tz_convert(self.tz)
+            today_m = act[c][act.index.tz_convert(self.tz) >= local_day].sum(min_count=1)
+            totals = {
+                "today_so_far_kwh": None if pd.isna(today_m) else round(float(today_m), 1),
+                "rest_of_today_kwh": round(float(fc.p50[loc.normalize() == local_day].sum()), 1),
+                "tomorrow_kwh": round(float(fc.p50[loc.normalize() == local_day + pd.Timedelta(days=1)].sum()), 1),
+                "tomorrow_low_kwh": round(float(fc.p10[loc.normalize() == local_day + pd.Timedelta(days=1)].sum()), 1),
+                "tomorrow_high_kwh": round(float(fc.p90[loc.normalize() == local_day + pd.Timedelta(days=1)].sum()), 1),
+            }
+            if totals["today_so_far_kwh"] is not None:
+                totals["today_expected_kwh"] = round(totals["today_so_far_kwh"] + totals["rest_of_today_kwh"], 1)
             summary[c] = {"mae": sc["mae"], "coverage": sc["coverage"]}
             if pub is None:
                 continue
             fc = fc.iloc[:PUBLISH]
             pub.state(f"forecast_{c}", round(float(fc.p50.iloc[0]) * 4, 3), {
                 "issued": fc.index[0].isoformat(), "start": fc.index[0].isoformat(), "step_min": 15,
-                "unit": "kW", "p10": _kw(fc.p10), "p50": _kw(fc.p50), "p90": _kw(fc.p90)})
+                "unit": "kW", "p10": _kw(fc.p10), "p50": _kw(fc.p50), "p90": _kw(fc.p90), **totals})
             pub.state(f"forecast_{c}_history", sc["mae"].get(24), {
                 "start": sc["start"].isoformat(), "step_min": 15, "unit": "kW",
                 "actual": _kw(sc["actual"]),
