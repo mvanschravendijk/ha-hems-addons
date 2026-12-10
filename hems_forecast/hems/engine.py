@@ -69,7 +69,7 @@ class Engine:
         return result
 
     # ---------------- forecast cycle ----------------
-    def forecast(self, now: pd.Timestamp) -> dict[str, pd.DataFrame]:
+    def forecast(self, now: pd.Timestamp, ha=None) -> dict[str, pd.DataFrame]:
         issue = now.floor("15min")
         idx = pd.date_range(issue, periods=SLOTS, freq="15min", tz="UTC")
         hist = self.actuals(now, 10)
@@ -81,6 +81,12 @@ class Engine:
             fc = cm.predict(X)
             self.store.put_forecast(int(issue.timestamp()), c, fc)
             out[c] = fc
+        if ha is not None:
+            from .solar import helios_forecast
+            fc = helios_forecast(ha, idx)
+            if fc is not None:
+                self.store.put_forecast(int(issue.timestamp()), "solar", fc)
+                out["solar"] = fc
         return out
 
     def score(self, now: pd.Timestamp, component: str, act: pd.DataFrame) -> dict:
@@ -109,8 +115,8 @@ class Engine:
         res["start"] = s2
         return res
 
-    def cycle(self, now: pd.Timestamp, pub=None) -> dict:
-        fcs = self.forecast(now)
+    def cycle(self, now: pd.Timestamp, pub=None, ha=None) -> dict:
+        fcs = self.forecast(now, ha)
         act = self.actuals(now, 8)
         summary = {}
         local_day = now.tz_convert(self.tz).normalize()

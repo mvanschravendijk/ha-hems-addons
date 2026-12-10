@@ -44,7 +44,7 @@ def main():
 
     pub = Publisher(cfg.mqtt_prefix, on_command)
     pub.connect(mqtt_service())
-    pub.discovery(COMPONENTS)
+    pub.discovery(COMPONENTS + ("solar",))
 
     # initial history
     first = store.get_meta("history_synced") is None
@@ -92,7 +92,7 @@ def main():
 
             t0 = time.monotonic()
             pub.online()  # re-assert availability every cycle (guards against a late LWT after a restart)
-            status["scores"] = engine.cycle(now, pub)
+            status["scores"] = engine.cycle(now, pub, ha)
             status["last_run"] = now.isoformat()
             status["run_seconds"] = round(time.monotonic() - t0, 1)
             status.pop("error", None)

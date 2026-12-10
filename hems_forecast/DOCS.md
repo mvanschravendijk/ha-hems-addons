@@ -8,6 +8,7 @@
 | `heat_pump` | Heat pump electricity |
 | `washer_dryer` | Washer + dryer |
 | `rest` | Everything else (house − heat pump − washer − dryer) |
+| `solar` | Solar production of all inverters – from the Helios Forecast integration (all installations summed); a learned correction follows later |
 
 EV charging is planned by the EV package; it joins the forecast once the planner moves into this add-on.
 

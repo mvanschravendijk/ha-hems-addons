@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.9
+- New component `solar`: the Helios Forecast of all installations summed (P10/P50/P90), frozen and scored against the measured production of both inverters like the other components. Sensors `sensor.hems_forecast_solar`, `_history`, `_mae_*`.
+
 ## 0.1.8
 - Day totals on the forecast sensors: measured today so far, expected rest of today, expected tomorrow (with a rough low/high).
 

@@ -24,7 +24,7 @@ from .config import VERSION
 log = logging.getLogger(__name__)
 DEVICE = {"identifiers": ["hems_forecaster"], "name": "HEMS Forecaster",
           "manufacturer": "ha-hems-addons", "model": "Forecast add-on", "sw_version": VERSION}
-NAMES = {"house": "Huis (excl. EV)", "heat_pump": "Warmtepomp",
+NAMES = {"house": "Huis (excl. EV)", "heat_pump": "Warmtepomp", "solar": "Zon",
          "washer_dryer": "Wasmachine + droger", "rest": "Restverbruik"}
 
 
