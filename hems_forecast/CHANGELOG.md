@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.1
+- After an update or a change of sources the add-on now loads the full history of new sensors and retrains right away (0.2.0 kept the old models until 03:00 and only had 3 days of the new hot-water and tank data).
+
 ## 0.2.0
 - Heat pump forecast v2, split into three parts (published as `hp_heating` and `hp_dhw`, summed in `heat_pump`):
   - **Space heating**: LightGBM on weather and calendar plus the heat pump's recent state when the forecast is made (last 3 h / 24 h) and the lead time.

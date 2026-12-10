@@ -47,9 +47,11 @@ def main():
     pub.discovery(COMPONENTS + ("hp_heating", "hp_dhw", "solar"))
 
     # initial history
-    first = store.get_meta("history_synced") is None
-    sync(ha, store, src, cfg.history_days if first else 3)
+    # full history on the first start and whenever the set of sources changed
+    full = store.get_meta("history_synced") is None or store.get_meta("synced_sources") != src.as_dict()
+    sync(ha, store, src, cfg.history_days if full else 3)
     store.set_meta("history_synced", utcnow().isoformat())
+    store.set_meta("synced_sources", src.as_dict())
     weather.update(store, lat, lon, cfg.history_days)
     last_weather = time.monotonic()
 
@@ -59,9 +61,11 @@ def main():
                     cfg.cheapest_block_sensor)
     status = {"version": VERSION, "sources": src.as_dict(), "last_train": store.get_meta("last_train")}
     last_train_day = store.get_meta("last_train_day")
-    if not engine.models:
+    # retrain right away after an update or a change of sources (models may be outdated)
+    if not engine.models or full or store.get_meta("model_version") != VERSION:
         try:
             status["last_train"] = engine.train(utcnow())
+            store.set_meta("model_version", VERSION)
             last_train_day = utcnow().tz_convert(tz).date().isoformat()
             store.set_meta("last_train_day", last_train_day)
         except Exception as exc:  # keep running; the loop retries training
@@ -88,6 +92,7 @@ def main():
             if last_train_day != today and (local.hour >= cfg.train_hour or last_train_day is None):
                 t0 = time.monotonic()
                 status["last_train"] = engine.train(now)
+                store.set_meta("model_version", VERSION)
                 status["train_seconds"] = round(time.monotonic() - t0, 1)
                 last_train_day = today
                 store.set_meta("last_train_day", today)
