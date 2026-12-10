@@ -34,7 +34,10 @@ class DhwParams:
     kwh_per_k: float = 0.18            # electricity per kelvin, measured from the bottom of the start dip
     k_per_slot: float = 2.0            # tank heating speed per 15 min after the dip
     dip_k: float = 5.0                 # sensor drop when a charge starts (mixing in the tank)
-    cool_per_hour: list = field(default_factory=lambda: [0.25] * 24)   # K per 15 min, by local hour
+    cool_per_hour: list = field(default_factory=lambda: [0.13] * 24)   # K per 15 min, by local hour (weekdays)
+    cool_weekend: list = field(default_factory=lambda: [0.13] * 24)    # same for Saturday/Sunday
+    cool_busy_delta: list = field(default_factory=lambda: [0.0] * 24)  # extra drop on busy days (bath …)
+    cool_calm_delta: list = field(default_factory=lambda: [0.0] * 24)  # less drop on quiet days
     disinf_profile: list = field(default_factory=lambda: [0.0] * DISINF_SLOTS)  # kWh per slot
     disinf_weekday: int = 6            # weekday of the profile start (local), from the last detected run
     disinf_start_min: int = -1         # minutes after local midnight; -1 = no disinfection seen yet
@@ -114,25 +117,45 @@ def learn_dhw(act: pd.DataFrame, tz: str, since: pd.Timestamp | None, hot_c: flo
         p.k_per_slot = float(np.clip((dT / ch.rise_slots).median(), 0.5, 6.0))
         p.n_charges = int(len(ch))
 
-    # --- cooling per local hour: tank drop in slots without charging (last 30 days) ---
-    hour = loc.hour
-    recent = act.index >= act.index[-1] - pd.Timedelta(days=30)
+    # --- cooling per local hour (weekdays / weekend) and busy / quiet days, last 6 weeks ---
+    hour = np.asarray(loc.hour)
+    weekend = np.asarray(loc.dayofweek >= 5)
+    day = loc.normalize()
+    recent = act.index >= act.index[-1] - pd.Timedelta(days=42)
     quiet = (dhw.fillna(0) < 0.01) & (dhw.shift(1).fillna(0) < 0.01) & (dhw.shift(-1).fillna(0) < 0.01) & ~disinf
     drop = (-tank.diff()).where(quiet & recent)
-    by_h = drop.groupby(hour).mean()
     if drop.notna().sum() > 96 * 3:
         glob = float(drop.mean())
-        p.cool_per_hour = [round(float(np.clip(by_h.get(h, glob), 0, 3)), 3) if not np.isnan(by_h.get(h, glob))
-                           else round(glob, 3) for h in range(24)]
+
+        def prof(mask, fallback):
+            by = drop[mask].groupby(hour[mask]).agg(["mean", "count"])
+            out = []
+            for h in range(24):
+                ok = h in by.index and by.loc[h, "count"] >= 8
+                out.append(float(np.clip(by.loc[h, "mean"], 0, 3)) if ok else fallback[h])
+            return out
+
+        base = prof(np.ones(len(drop), bool), [glob] * 24)
+        p.cool_per_hour = [round(x, 3) for x in prof(~weekend, base)]
+        p.cool_weekend = [round(x, 3) for x in prof(weekend, base)]
+        daily = drop.groupby(day).agg(["mean", "count"])
+        daily = daily[daily["count"] >= 40]
+        if len(daily) >= 8:
+            lo, hi = daily["mean"].quantile([0.25, 0.75])
+            busy = prof(np.asarray(day.isin(daily.index[daily["mean"] >= hi])), base)
+            calm = prof(np.asarray(day.isin(daily.index[daily["mean"] <= lo])), base)
+            p.cool_busy_delta = [round(max(b - a, 0), 3) for a, b in zip(base, busy)]
+            p.cool_calm_delta = [round(min(c - a, 0), 3) for a, c in zip(base, calm)]
     return p
 
 
 def simulate_dhw(idx: pd.DatetimeIndex, tank_now: float, blocks: list[tuple[pd.Timestamp, pd.Timestamp]],
                  p: DhwParams, tz: str, boost_below: float, rescue_below: float, target: float,
-                 charging_now: bool = False) -> pd.Series:
+                 charging_now: bool = False, scenario: str = "base", with_temp: bool = False):
     """kWh per slot for hot water over idx (charges + disinfection).
     `charging_now`: a charge is running at issue time → it first finishes to the target."""
     e = np.zeros(len(idx))
+    temps = np.zeros(len(idx))
     T = tank_now if not np.isnan(tank_now) else target - 5
     left = 0                      # slots left in the current charge
     per_slot = 0.0
@@ -154,15 +177,20 @@ def simulate_dhw(idx: pd.DatetimeIndex, tank_now: float, blocks: list[tuple[pd.T
             if 0 <= off < DISINF_SLOTS:
                 e[i] = p.disinf_profile[off]
                 left = 0
-                if off == DISINF_SLOTS - 1:
-                    T = 62.0
+                if e[i] > 0.05:
+                    T = min(65.0, T + (65.0 - T) / 3)      # heats towards 65 °C
+                temps[i] = T
                 continue
         if left > 0:
             e[i] = per_slot
             T = min(target, T + rise)
             left -= 1
+            temps[i] = T
             continue
-        T -= p.cool_per_hour[tl.hour]
+        prof = p.cool_weekend if tl.dayofweek >= 5 else p.cool_per_hour
+        extra = (p.cool_busy_delta[tl.hour] if scenario == "busy"
+                 else p.cool_calm_delta[tl.hour] if scenario == "calm" else 0.0)
+        T -= max(prof[tl.hour] + extra, 0.0)
         in_block = any(b0 <= t < b1 for b0, b1 in blocks)
         if (in_block and T < boost_below) or T < rescue_below:
             bottom = T - p.dip_k                       # sensor dips when the charge starts
@@ -173,6 +201,9 @@ def simulate_dhw(idx: pd.DatetimeIndex, tank_now: float, blocks: list[tuple[pd.T
             e[i] = per_slot
             T = bottom
             left = n - 1
+        temps[i] = T
+    if with_temp:
+        return pd.Series(e, index=idx), pd.Series(temps, index=idx)
     return pd.Series(e, index=idx)
 
 
@@ -239,7 +270,12 @@ class HeatPumpModel:
                                 + f" {self.dhw.disinf_start_min // 60:02d}:{self.dhw.disinf_start_min % 60:02d}"
                                 if self.dhw.disinf_start_min >= 0 else None),
             "disinfection_kwh": round(sum(self.dhw.disinf_profile), 2),
-            "cooling_k_per_day": round(sum(self.dhw.cool_per_hour) * 4, 1)}}
+            "cooling_k_per_day": round(sum(self.dhw.cool_per_hour) * 4, 1),
+            "cooling_weekend_k_per_day": round(sum(self.dhw.cool_weekend) * 4, 1),
+            "busy_day_extra_k": round(sum(self.dhw.cool_busy_delta) * 4, 1),
+            "quiet_day_less_k": round(-sum(self.dhw.cool_calm_delta) * 4, 1),
+            "morning_peak_weekday": f"{int(np.argmax(self.dhw.cool_per_hour)):02d}:00",
+            "morning_peak_weekend": f"{int(np.argmax(self.dhw.cool_weekend)):02d}:00"}}
         log.info("heat pump: %s", self.backtest)
 
     def forecast(self, now: pd.Timestamp, idx: pd.DatetimeIndex, weather: pd.DataFrame, hist: pd.DataFrame,
@@ -252,8 +288,13 @@ class HeatPumpModel:
         tank = hist["tank_temp"].dropna()
         rising = len(tank) >= 2 and tank.iloc[-1] - tank.iloc[-2] > 0.3
         charging_now = bool((not recent.empty and recent.max() > 0.05) or rising)
-        dhw = simulate_dhw(idx, tank_now, blocks, self.dhw, tz, self.boost_below, self.rescue_below, self.target,
-                           charging_now)
-        dhw_df = pd.DataFrame({"p10": dhw, "p50": dhw, "p90": dhw})
+        runs = [simulate_dhw(idx, tank_now, blocks, self.dhw, tz, self.boost_below, self.rescue_below,
+                             self.target, charging_now, sc, with_temp=True) for sc in ("calm", "base", "busy")]
+        sims = [r[0] for r in runs]
+        temps = np.column_stack([r[1].to_numpy() for r in runs])
+        tank_df = pd.DataFrame({"p10": temps.min(axis=1), "p50": temps[:, 1], "p90": temps.max(axis=1)}, index=idx)
+        arr = np.column_stack([x.to_numpy() for x in sims])
+        lo, hi = arr.min(axis=1), arr.max(axis=1)
+        dhw_df = pd.DataFrame({"p10": lo, "p50": np.clip(arr[:, 1], lo, hi), "p90": hi}, index=idx)
         total = heat.add(dhw_df)
-        return {"heat_pump": total, "hp_heating": heat, "hp_dhw": dhw_df}
+        return {"heat_pump": total, "hp_heating": heat, "hp_dhw": dhw_df, "tank_temp": tank_df}

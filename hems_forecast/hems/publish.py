@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 DEVICE = {"identifiers": ["hems_forecaster"], "name": "HEMS Forecaster",
           "manufacturer": "ha-hems-addons", "model": "Forecast add-on", "sw_version": VERSION}
 NAMES = {"house": "Huis (excl. EV)", "heat_pump": "Warmtepomp", "solar": "Zon",
-         "hp_heating": "Warmtepomp verwarming", "hp_dhw": "Warmtepomp boiler",
+         "hp_heating": "Warmtepomp verwarming", "hp_dhw": "Warmtepomp boiler", "tank_temp": "Boilertemperatuur",
          "washer_dryer": "Wasmachine + droger", "rest": "Restverbruik"}
 
 
@@ -87,13 +87,16 @@ class Publisher:
                 cfg[k] = v
         self.client.publish(f"homeassistant/sensor/hems/{obj}/config", json.dumps(cfg), retain=True)
 
-    def discovery(self, components):
+    def discovery(self, components, levels: dict | None = None):
+        levels = levels or {}
         for c in components:
             n = NAMES.get(c, c)
-            self._sensor(f"forecast_{c}", f"Forecast {n}", "kW", "power", icon="mdi:chart-bell-curve")
-            self._sensor(f"forecast_{c}_history", f"Forecast {n} historie", "kW", icon="mdi:history")
+            unit = levels.get(c, "kW")
+            dc = "temperature" if unit == "°C" else "power"
+            self._sensor(f"forecast_{c}", f"Forecast {n}", unit, dc, icon="mdi:chart-bell-curve")
+            self._sensor(f"forecast_{c}_history", f"Forecast {n} historie", unit, icon="mdi:history")
             for h in (1, 24, 48):
-                self._sensor(f"forecast_{c}_mae_{h}h", f"Forecast {n} MAE {h}h", "kW",
+                self._sensor(f"forecast_{c}_mae_{h}h", f"Forecast {n} MAE {h}h", "K" if unit == "°C" else unit,
                              state_class="measurement", attrs=False, icon="mdi:target")
         self._sensor("forecaster_status", "Forecaster status", icon="mdi:information-outline")
 

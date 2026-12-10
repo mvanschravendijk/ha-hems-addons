@@ -14,8 +14,14 @@ from .heatpump import HeatPumpModel, blocks_from_state
 from .store import HORIZONS_H, Store
 
 log = logging.getLogger(__name__)
+LEVELS = {"tank_temp": "°C"}   # components that are levels, not energy per slot
 SLOTS = 196  # 49 h stored, so a 48-h-ahead value exists for every slot
 PUBLISH = 192  # 48 h published
+
+
+def _conv(v, scale):
+    return [None if (x is None or (isinstance(x, float) and math.isnan(x))) else round(float(x) * scale, 3)
+            for x in v]
 
 
 def _kw(v):
@@ -142,7 +148,7 @@ class Engine:
                 res["mae"][h] = None
                 res["coverage"][h] = None
                 continue
-            res["mae"][h] = round(float((j.p50 - j.y).abs().mean()) * 4, 3)
+            res["mae"][h] = round(float((j.p50 - j.y).abs().mean()) * (1 if component in LEVELS else 4), 3)
             res["coverage"][h] = round(float(((j.y >= j.p10) & (j.y <= j.p90)).mean()), 3)
         res["actual"] = y.reindex(idx2)
         res["start"] = s2
@@ -156,6 +162,23 @@ class Engine:
         for c, fc in fcs.items():
             sc = self.score(now, c, act)
             # day totals (kWh) in local time: measured so far + expected rest of today, and tomorrow
+            if c in LEVELS:
+                summary[c] = {"mae": sc["mae"], "coverage": sc["coverage"]}
+                if pub is not None:
+                    f = fc.iloc[:PUBLISH]
+                    u = LEVELS[c]
+                    pub.state(f"forecast_{c}", round(float(f.p50.iloc[0]), 2), {
+                        "issued": f.index[0].isoformat(), "start": f.index[0].isoformat(), "step_min": 15,
+                        "unit": u, "p10": _conv(f.p10, 1), "p50": _conv(f.p50, 1), "p90": _conv(f.p90, 1)})
+                    pub.state(f"forecast_{c}_history", sc["mae"].get(24), {
+                        "start": sc["start"].isoformat(), "step_min": 15, "unit": u,
+                        "actual": _conv(sc["actual"], 1),
+                        **{f"h{h}": _conv(sc["series"][h], 1) for h in HORIZONS_H},
+                        **{f"mae_{h}h": sc["mae"][h] for h in HORIZONS_H},
+                        "coverage_24h": sc["coverage"].get(24)})
+                    for h in HORIZONS_H:
+                        pub.state(f"forecast_{c}_mae_{h}h", sc["mae"][h])
+                continue
             loc = fc.index.tz_convert(self.tz)
             today_m = act[c][act.index.tz_convert(self.tz) >= local_day].sum(min_count=1)
             totals = {

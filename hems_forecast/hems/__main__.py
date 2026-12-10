@@ -44,7 +44,7 @@ def main():
 
     pub = Publisher(cfg.mqtt_prefix, on_command)
     pub.connect(mqtt_service())
-    pub.discovery(COMPONENTS + ("hp_heating", "hp_dhw", "solar"))
+    pub.discovery(COMPONENTS + ("hp_heating", "hp_dhw", "solar", "tank_temp"), {"tank_temp": "°C"})
 
     # initial history
     # full history on the first start and whenever the set of sources changed

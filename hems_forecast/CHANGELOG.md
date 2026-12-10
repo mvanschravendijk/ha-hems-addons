@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5
+- Hot water: tank cooling learned separately for weekdays and weekends (e.g. a later morning shower), plus busy and quiet days (bath evenings) → the boiler part now has a real band: P10 = quiet day, P90 = busy day.
+- New forecast `tank_temp` (°C): the expected boiler temperature for the next 48 h with low/high band, scored against the measured tank temperature (error in K). Sensors `sensor.hems_forecast_tank_temp`, `_history`, `_mae_*`.
+- Status shows weekday/weekend cooling, the morning peak hours and the busy/quiet day difference.
+
 ## 0.2.4
 - Fix: a boiler charge that is running when the forecast is made (hot-water energy in the last half hour, or the tank rising) now first finishes to the boost target in the simulation. Before, the half-way tank temperature was treated as the starting point and an extra boost was forecast in the next cheap block.
 
