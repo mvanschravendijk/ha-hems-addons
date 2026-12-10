@@ -8,7 +8,7 @@ from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("HEMS_DATA", "/data"))
 OPTIONS_PATH = Path(os.environ.get("HEMS_OPTIONS", DATA_DIR / "options.json"))
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 
 
 @dataclass

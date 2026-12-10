@@ -128,13 +128,20 @@ def learn_dhw(act: pd.DataFrame, tz: str, since: pd.Timestamp | None, hot_c: flo
 
 
 def simulate_dhw(idx: pd.DatetimeIndex, tank_now: float, blocks: list[tuple[pd.Timestamp, pd.Timestamp]],
-                 p: DhwParams, tz: str, boost_below: float, rescue_below: float, target: float) -> pd.Series:
-    """kWh per slot for hot water over idx (charges + disinfection)."""
+                 p: DhwParams, tz: str, boost_below: float, rescue_below: float, target: float,
+                 charging_now: bool = False) -> pd.Series:
+    """kWh per slot for hot water over idx (charges + disinfection).
+    `charging_now`: a charge is running at issue time → it first finishes to the target."""
     e = np.zeros(len(idx))
     T = tank_now if not np.isnan(tank_now) else target - 5
     left = 0                      # slots left in the current charge
     per_slot = 0.0
     rise = 0.0
+    if charging_now and T < target - 0.5:
+        heat_k = target - T
+        left = max(1, int(np.ceil(heat_k / p.k_per_slot)))
+        per_slot = heat_k * p.kwh_per_k / left
+        rise = heat_k / left
     loc = idx.tz_convert(tz)
     for i, (t, tl) in enumerate(zip(idx, loc)):
         # disinfection window (weekly, at the time of the last detected run)?
@@ -240,7 +247,13 @@ class HeatPumpModel:
         issue = pd.DatetimeIndex([idx[0]] * len(idx))
         X = heating_features(idx, issue, weather, hist["hp_heating"], tz, regimes)
         heat = self.heating.predict(X)
-        dhw = simulate_dhw(idx, tank_now, blocks, self.dhw, tz, self.boost_below, self.rescue_below, self.target)
+        # is a charge running right now? (energy in the last complete slots, or the tank rising)
+        recent = hist["hp_dhw"].dropna().iloc[-2:]
+        tank = hist["tank_temp"].dropna()
+        rising = len(tank) >= 2 and tank.iloc[-1] - tank.iloc[-2] > 0.3
+        charging_now = bool((not recent.empty and recent.max() > 0.05) or rising)
+        dhw = simulate_dhw(idx, tank_now, blocks, self.dhw, tz, self.boost_below, self.rescue_below, self.target,
+                           charging_now)
         dhw_df = pd.DataFrame({"p10": dhw, "p50": dhw, "p90": dhw})
         total = heat.add(dhw_df)
         return {"heat_pump": total, "hp_heating": heat, "hp_dhw": dhw_df}

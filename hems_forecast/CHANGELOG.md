@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.4
+- Fix: a boiler charge that is running when the forecast is made (hot-water energy in the last half hour, or the tank rising) now first finishes to the boost target in the simulation. Before, the half-way tank temperature was treated as the starting point and an extra boost was forecast in the next cheap block.
+
 ## 0.2.3
 - Boiler model knows the start dip: when a charge starts, the tank sensor drops a few degrees (mixing) before it rises. kWh per kelvin and heating speed are now measured from the bottom of that dip, and the simulation drops the tank by the learned dip at the start of each charge. Status shows `start_dip_k`.
 
