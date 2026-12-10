@@ -44,7 +44,7 @@ def main():
 
     pub = Publisher(cfg.mqtt_prefix, on_command)
     pub.connect(mqtt_service())
-    pub.discovery(COMPONENTS + ("solar",))
+    pub.discovery(COMPONENTS + ("hp_heating", "hp_dhw", "solar"))
 
     # initial history
     first = store.get_meta("history_synced") is None
@@ -54,7 +54,9 @@ def main():
     last_weather = time.monotonic()
 
     engine = Engine(store, src, tz, cfg.regime_dates, cfg.history_days, DATA_DIR / "models.pkl",
-                    cfg.solar_incomplete_until)
+                    cfg.solar_incomplete_until,
+                    (cfg.dhw_boost_below, cfg.dhw_rescue_below, cfg.dhw_boost_target),
+                    cfg.cheapest_block_sensor)
     status = {"version": VERSION, "sources": src.as_dict(), "last_train": store.get_meta("last_train")}
     last_train_day = store.get_meta("last_train_day")
     if not engine.models:

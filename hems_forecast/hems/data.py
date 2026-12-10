@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from .config import Config
-from .ha_client import HAClient, power_as_energy
+from .ha_client import HAClient, power_as_energy, temperature_means
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -25,13 +25,15 @@ class Sources:
     solar: list[str] = field(default_factory=list)               # summed, missing = 0
     heat_pump: str = ""
     heat_pump_power: str = ""    # live power sensor; smoother than the cloud kWh counter where available
+    heat_pump_dhw: str = ""      # DHW electricity counter (includes the element)
+    dhw_tank_temp: str = ""
     ev: str = ""
     washer: str = ""
     dryer: str = ""
 
     def all_ids(self) -> list[str]:
         ids = [s for g in self.grid_import + self.grid_export for s in g] + self.solar
-        ids += [s for s in (self.heat_pump, self.ev, self.washer, self.dryer) if s]
+        ids += [s for s in (self.heat_pump, self.heat_pump_dhw, self.ev, self.washer, self.dryer) if s]
         return sorted(set(ids))
 
     def as_dict(self) -> dict:
@@ -75,6 +77,8 @@ def resolve_sources(ha: HAClient, cfg: Config) -> Sources:
         grid_export=[exports] if exports else [],
         solar=solar,
         heat_pump=cfg.heat_pump,
+        heat_pump_dhw=cfg.heat_pump_dhw,
+        dhw_tank_temp=cfg.dhw_tank_temp,
         heat_pump_power=cfg.heat_pump_power or next(
             (_power_of(d) for d in devices if d.get("stat_consumption") == cfg.heat_pump and _power_of(d)), ""),
         ev=find(cfg.ev, r"peblar|\bev\b|laadpaal|charger"),
@@ -121,6 +125,11 @@ def sync(ha: HAClient, store: Store, src: Sources, days: float, include_5min: bo
         n += store.put_stats("hour", power_as_energy(ha, pw, now - timedelta(days=days), now, "hour"))
         if include_5min:
             m += store.put_stats("5minute", power_as_energy(ha, pw, now - timedelta(days=min(days, 10)), now, "5minute"))
+    if src.dhw_tank_temp:
+        tt = [src.dhw_tank_temp]
+        n += store.put_stats("hour", temperature_means(ha, tt, now - timedelta(days=days), now, "hour"))
+        if include_5min:
+            m += store.put_stats("5minute", temperature_means(ha, tt, now - timedelta(days=min(days, 10)), now, "5minute"))
     log.info("Synced %.1f days: %d hourly, %d 5-minute rows", days, n, m)
 
 
@@ -140,6 +149,20 @@ def q15_series(store: Store, stat_id: str, start: pd.Timestamp) -> pd.Series:
         fq = g.sum()[g.count() == 3]
         full_hours = fq.groupby(fq.index.floor("h")).transform("count") == 4
         fq = fq[full_hours]
+        q = fq.combine_first(q) if not q.empty else fq
+    return q.sort_index()
+
+
+def q15_mean(store: Store, key: str, start: pd.Timestamp) -> pd.Series:
+    """15-min mean of a mean-type statistic (e.g. temperature): 5-minute
+    means where available, else the hourly mean repeated."""
+    hourly = store.get_stats(key, "hour", int(start.timestamp()))
+    q = pd.Series(dtype=float)
+    if not hourly.empty:
+        q = pd.concat([hourly.set_axis(hourly.index + pd.Timedelta(minutes=15 * k)) for k in range(4)]).sort_index()
+    five = store.get_stats(key, "5minute", int(start.timestamp()))
+    if not five.empty:
+        fq = five.groupby(five.index.floor(Q15)).mean()
         q = fq.combine_first(q) if not q.empty else fq
     return q.sort_index()
 
@@ -187,4 +210,9 @@ def component_actuals(store: Store, src: Sources, start: pd.Timestamp, end: pd.T
     df["heat_pump"] = hp
     df["washer_dryer"] = wd
     df["rest"] = total - ev - hp - wd
+    dhw = dev(src.heat_pump_dhw, False) if src.heat_pump_dhw else pd.Series(np.nan, index=idx)
+    df["hp_dhw"] = dhw.clip(lower=0, upper=hp)   # DHW can't exceed the total in a slot
+    df["hp_heating"] = (hp - dhw.fillna(0)).clip(lower=0)
+    df["tank_temp"] = (q15_mean(store, "temp:" + src.dhw_tank_temp, start).reindex(idx)
+                       if src.dhw_tank_temp else np.nan)
     return df

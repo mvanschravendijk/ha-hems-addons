@@ -10,6 +10,7 @@ import pandas as pd
 from . import model as M
 from . import weather
 from .data import Sources, component_actuals
+from .heatpump import HeatPumpModel, blocks_from_state
 from .store import HORIZONS_H, Store
 
 log = logging.getLogger(__name__)
@@ -25,11 +26,14 @@ def _kw(v):
 
 class Engine:
     def __init__(self, store: Store, src: Sources, tz: str, regime_dates: list[str], history_days: int,
-                 model_path, solar_incomplete_until: str = ""):
+                 model_path, solar_incomplete_until: str = "", dhw_rules: tuple = (52.0, 50.0, 57.5),
+                 cheapest_sensor: str = ""):
         self.store, self.src, self.tz = store, src, tz
         self.regimes = [pd.Timestamp(d).tz_convert("UTC") for d in regime_dates]
         self.history_days = history_days
         self.model_path = model_path
+        self.dhw_rules = dhw_rules
+        self.cheapest_sensor = cheapest_sensor
         self.solar_incomplete_until = (pd.Timestamp(solar_incomplete_until).tz_convert("UTC")
                                        if solar_incomplete_until else None)
         self.models: dict[str, M.ComponentModel] = M.load(model_path) or {}
@@ -51,6 +55,14 @@ class Engine:
             log.info("left out %d sunny slots before %s for house/rest", masked, self.solar_incomplete_until)
         trained = {}
         for c in M.COMPONENTS:
+            if c == "heat_pump" and self.src.heat_pump_dhw and act["hp_dhw"].notna().sum() > 96 * 14:
+                hp = HeatPumpModel(*self.dhw_rules)
+                try:
+                    hp.fit(act, w, self.tz, self.regimes)
+                    trained[c] = hp
+                    continue
+                except ValueError as exc:
+                    log.warning("heat pump v2 failed (%s), using the generic model", exc)
             y = act[c]
             X = M.features(act.index, w, y, self.tz, self.regimes)
             cm = M.ComponentModel(c)
@@ -76,6 +88,27 @@ class Engine:
         w = weather.q15(self.store)
         out = {}
         for c, cm in self.models.items():
+            if isinstance(cm, HeatPumpModel):
+                tank = hist["tank_temp"].dropna()
+                tank_now = float(tank.iloc[-1]) if not tank.empty else float("nan")
+                state = None
+                if ha is not None and self.cheapest_sensor:
+                    try:
+                        state = ha.get_state(self.cheapest_sensor)
+                    except Exception as exc:
+                        log.warning("cheapest block sensor: %s", exc)
+                if ha is not None and self.src.dhw_tank_temp:
+                    try:
+                        st = ha.get_state(self.src.dhw_tank_temp)
+                        tank_now = float(st["state"])
+                    except Exception:
+                        pass
+                res = cm.forecast(now, idx, w, hist, self.tz, self.regimes, tank_now,
+                                  blocks_from_state(state, idx))
+                for k, fc in res.items():
+                    self.store.put_forecast(int(issue.timestamp()), k, fc)
+                    out[k] = fc
+                continue
             y = hist[c]
             X = M.features(idx, w, y, self.tz, self.regimes)
             fc = cm.predict(X)

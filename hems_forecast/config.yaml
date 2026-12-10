@@ -1,5 +1,5 @@
 name: HEMS Forecaster
-version: "0.1.9"
+version: "0.2.0"
 slug: hems_forecast
 description: 48-hour energy forecasts (P10/P50/P90, 15-min steps) for house, heat pump, washer/dryer and rest load, published via MQTT
 url: https://github.com/mvanschravendijk/ha-hems-addons
@@ -15,6 +15,12 @@ services:
 options:
   heat_pump: sensor.swcv_62k3_total
   heat_pump_power: ""
+  heat_pump_dhw: sensor.swcv_62k3_domestic_hot_water
+  dhw_tank_temp: sensor.swcv_62k3_dhw
+  cheapest_block_sensor: binary_sensor.my_cheapest_hours
+  dhw_boost_below: 52.0
+  dhw_rescue_below: 50.0
+  dhw_boost_target: 57.5
   ev: ""
   washer: ""
   dryer: ""
@@ -31,6 +37,12 @@ options:
 schema:
   heat_pump: str
   heat_pump_power: str?
+  heat_pump_dhw: str?
+  dhw_tank_temp: str?
+  cheapest_block_sensor: str?
+  dhw_boost_below: float?
+  dhw_rescue_below: float?
+  dhw_boost_target: float?
   ev: str
   washer: str
   dryer: str

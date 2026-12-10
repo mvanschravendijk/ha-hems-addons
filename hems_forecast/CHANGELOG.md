@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+- Heat pump forecast v2, split into three parts (published as `hp_heating` and `hp_dhw`, summed in `heat_pump`):
+  - **Space heating**: LightGBM on weather and calendar plus the heat pump's recent state when the forecast is made (last 3 h / 24 h) and the lead time.
+  - **Hot water**: simulated from the current tank temperature – learned cooling per hour of day, boost in the AIO cheapest block below `dhw_boost_below`, rescue below `dhw_rescue_below`, heating to `dhw_boost_target` at a learned speed and kWh per kelvin.
+  - **Thermal disinfection**: average profile of the last 8 Sunday nights.
+- Learned hot-water parameters are shown in the status sensor (`last_train.models.heat_pump.dhw`).
+- New options: `heat_pump_dhw`, `dhw_tank_temp`, `cheapest_block_sensor`, `dhw_boost_below`, `dhw_rescue_below`, `dhw_boost_target`.
+
 ## 0.1.9
 - New component `solar`: the Helios Forecast of all installations summed (P10/P50/P90), frozen and scored against the measured production of both inverters like the other components. Sensors `sensor.hems_forecast_solar`, `_history`, `_mae_*`.
 

@@ -134,6 +134,30 @@ def power_as_energy(ha: "HAClient", stat_ids: list[str], start: datetime, end: d
     return out
 
 
+def temperature_means(ha: "HAClient", stat_ids: list[str], start: datetime, end: datetime,
+                      period: str) -> dict[str, list[tuple[datetime, float]]]:
+    """Mean temperature (°C) per period, stored under 'temp:<id>'."""
+    out: dict[str, list[tuple[datetime, float]]] = {}
+    if not stat_ids:
+        return out
+    chunk = timedelta(days=30 if period == "hour" else 2)
+    t = start
+    while t < end:
+        t2 = min(t + chunk, end)
+        res = ha.call({
+            "type": "recorder/statistics_during_period",
+            "start_time": t.isoformat(), "end_time": t2.isoformat(),
+            "statistic_ids": stat_ids, "period": period,
+            "types": ["mean"], "units": {"temperature": "°C"},
+        }) or {}
+        for sid, rows in res.items():
+            for row in rows:
+                if row.get("mean") is not None:
+                    out.setdefault("temp:" + sid, []).append((_parse_ts(row["start"]), float(row["mean"])))
+        t = t2
+    return out
+
+
 def _parse_ts(v) -> datetime:
     if isinstance(v, (int, float)):
         return datetime.fromtimestamp(v / 1000, tz=timezone.utc)

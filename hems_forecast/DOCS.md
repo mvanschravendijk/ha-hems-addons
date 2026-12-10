@@ -5,7 +5,7 @@
 | Component | What |
 |---|---|
 | `house` | Total home consumption **excluding EV charging** (grid import − export + solar − EV) |
-| `heat_pump` | Heat pump electricity |
+| `heat_pump` | Heat pump electricity = `hp_heating` (space heating, learned model) + `hp_dhw` (hot-water charges and Sunday disinfection, simulated from the tank temperature and the boost rules) |
 | `washer_dryer` | Washer + dryer |
 | `rest` | Everything else (house − heat pump − washer − dryer) |
 | `solar` | Solar production of all inverters – from the Helios Forecast integration (all installations summed); a learned correction follows later |
@@ -24,6 +24,10 @@ The first start loads up to `history_days` of history and trains; on the ODROID 
 | Option | Meaning |
 |---|---|
 | `heat_pump` | Energy statistic of the heat pump (default the myUplink total counter) |
+| `heat_pump_dhw` | Energy statistic of hot water incl. the element (default myUplink); heating = total − hot water |
+| `dhw_tank_temp` | Tank temperature sensor (needs statistics; default myUplink) |
+| `cheapest_block_sensor` | Sensor with the planned cheapest blocks in attribute `list` (AIO) – when boosts happen |
+| `dhw_boost_below`, `dhw_rescue_below`, `dhw_boost_target` | The rules of the boost automation: boost in the cheap block below 52 °C, any time below 50 °C, to 57.5 °C |
 | `heat_pump_power` | Live power sensor of the heat pump (W/kW). Empty = the power sensor set for the heat pump in the Energy dashboard. Where it has statistics, the heat pump's energy per 15 min is taken from it instead of the counter – much smoother when the counter is a cloud value that moves in steps |
 | `ev`, `washer`, `dryer` | Energy statistics; leave empty to find them by name in the Energy dashboard |
 | `grid_import_fallback`, `grid_export_fallback` | Statistics used for hours without P1 data; empty = Tibber found automatically |
