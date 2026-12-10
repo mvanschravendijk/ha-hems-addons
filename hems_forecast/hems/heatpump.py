@@ -31,8 +31,9 @@ DISINF_START_OFFSET_EV = -2   # detected run: profile starts 30 min before the c
 
 @dataclass
 class DhwParams:
-    kwh_per_k: float = 0.19            # electricity per kelvin of tank heating (≈ 2.2 kWh for 46→57.5)
-    k_per_slot: float = 2.5            # tank heating speed per 15 min
+    kwh_per_k: float = 0.18            # electricity per kelvin, measured from the bottom of the start dip
+    k_per_slot: float = 2.0            # tank heating speed per 15 min after the dip
+    dip_k: float = 5.0                 # sensor drop when a charge starts (mixing in the tank)
     cool_per_hour: list = field(default_factory=lambda: [0.25] * 24)   # K per 15 min, by local hour
     disinf_profile: list = field(default_factory=lambda: [0.0] * DISINF_SLOTS)  # kWh per slot
     disinf_weekday: int = 6            # weekday of the profile start (local), from the last detected run
@@ -55,8 +56,18 @@ def detect_charges(dhw: pd.Series, tank: pd.Series, min_kwh: float = 0.05) -> pd
     for _, g in dhw[on].groupby(grp[on]):
         s, e = g.index[0], g.index[-1]
         t0 = tank.get(s - SLOT, np.nan)
-        t1 = tank.loc[s:e + 2 * SLOT].max() if not tank.empty else np.nan
-        rows.append({"start": s, "slots": len(g), "kwh": float(g.sum()), "t0": t0, "t1": t1})
+        seg = tank.loc[s - SLOT:e + 2 * SLOT] if not tank.empty else pd.Series(dtype=float)
+        t1 = seg.max() if not seg.empty else np.nan
+        early = tank.loc[s - SLOT:s + 4 * SLOT] if not tank.empty else pd.Series(dtype=float)
+        tmin, rise_slots = np.nan, np.nan
+        if early.notna().any() and seg.notna().any():
+            tmin = early.min()
+            after = seg.loc[early.idxmin():]
+            reached = after[after >= t1 - 0.3]
+            if not reached.empty:
+                rise_slots = max(1, int((reached.index[0] - early.idxmin()) / SLOT))
+        rows.append({"start": s, "slots": len(g), "kwh": float(g.sum()), "t0": t0, "t1": t1,
+                     "tmin": tmin, "rise_slots": rise_slots})
     return pd.DataFrame(rows)
 
 
@@ -94,19 +105,13 @@ def learn_dhw(act: pd.DataFrame, tz: str, since: pd.Timestamp | None, hot_c: flo
     ch = ch.dropna()
     ch = ch[(ch.t1 - ch.t0) > 3]
     if len(ch) >= 3:
-        dT = ch.t1 - ch.t0
+        # the tank sensor drops a few K when a charge starts (mixing); the real
+        # heating runs from that minimum up to the top
+        dip = (ch.t0 - ch.tmin).clip(lower=0)
+        dT = (ch.t1 - ch.tmin).where(lambda x: x > 1)
+        p.dip_k = float(np.clip(dip.median(), 0, 10))
         p.kwh_per_k = float(np.clip((ch.kwh / dT).median(), 0.05, 0.6))
-        # speed from the slots in which the tank actually rose (the energy counter
-        # smears a charge over more slots than it really takes)
-        rates = []
-        rise = tank.diff()
-        for _, c in ch.iterrows():
-            r = rise.loc[c.start:c.start + (c.slots + 1) * SLOT]
-            n = int((r > 0.3).sum())
-            if n:
-                rates.append((c.t1 - c.t0) / n)
-        if rates:
-            p.k_per_slot = float(np.clip(np.median(rates), 0.5, 6.0))
+        p.k_per_slot = float(np.clip((dT / ch.rise_slots).median(), 0.5, 6.0))
         p.n_charges = int(len(ch))
 
     # --- cooling per local hour: tank drop in slots without charging (last 30 days) ---
@@ -127,7 +132,9 @@ def simulate_dhw(idx: pd.DatetimeIndex, tank_now: float, blocks: list[tuple[pd.T
     """kWh per slot for hot water over idx (charges + disinfection)."""
     e = np.zeros(len(idx))
     T = tank_now if not np.isnan(tank_now) else target - 5
-    charging = False
+    left = 0                      # slots left in the current charge
+    per_slot = 0.0
+    rise = 0.0
     loc = idx.tz_convert(tz)
     for i, (t, tl) in enumerate(zip(idx, loc)):
         # disinfection window (weekly, at the time of the last detected run)?
@@ -139,23 +146,26 @@ def simulate_dhw(idx: pd.DatetimeIndex, tank_now: float, blocks: list[tuple[pd.T
             off = int((tl - w0) / SLOT)
             if 0 <= off < DISINF_SLOTS:
                 e[i] = p.disinf_profile[off]
-                charging = False
+                left = 0
                 if off == DISINF_SLOTS - 1:
                     T = 62.0
                 continue
-        if charging:
-            step = min(p.k_per_slot, target - T)
-            e[i] = step * p.kwh_per_k
-            T += step
-            charging = T < target - 0.05
+        if left > 0:
+            e[i] = per_slot
+            T = min(target, T + rise)
+            left -= 1
             continue
         T -= p.cool_per_hour[tl.hour]
         in_block = any(b0 <= t < b1 for b0, b1 in blocks)
         if (in_block and T < boost_below) or T < rescue_below:
-            step = min(p.k_per_slot, target - T)
-            e[i] = step * p.kwh_per_k
-            T += step
-            charging = T < target - 0.05
+            bottom = T - p.dip_k                       # sensor dips when the charge starts
+            heat_k = max(target - bottom, 0.5)
+            n = 1 + int(np.ceil(heat_k / p.k_per_slot))  # one slot for the dip, then the rise
+            per_slot = heat_k * p.kwh_per_k / n
+            rise = heat_k / (n - 1)
+            e[i] = per_slot
+            T = bottom
+            left = n - 1
     return pd.Series(e, index=idx)
 
 
@@ -216,6 +226,7 @@ class HeatPumpModel:
         self.n_train = self.heating.n_train
         self.backtest = {"heating": self.heating.backtest, "dhw": {
             "kwh_per_k": round(self.dhw.kwh_per_k, 3), "k_per_15min": round(self.dhw.k_per_slot, 2),
+            "start_dip_k": round(self.dhw.dip_k, 1),
             "charges": self.dhw.n_charges, "disinfections": self.dhw.n_sundays,
             "disinfection_at": (["ma", "di", "wo", "do", "vr", "za", "zo"][self.dhw.disinf_weekday]
                                 + f" {self.dhw.disinf_start_min // 60:02d}:{self.dhw.disinf_start_min % 60:02d}"

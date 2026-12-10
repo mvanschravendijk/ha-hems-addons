@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.3
+- Boiler model knows the start dip: when a charge starts, the tank sensor drops a few degrees (mixing) before it rises. kWh per kelvin and heating speed are now measured from the bottom of that dip, and the simulation drops the tank by the learned dip at the start of each charge. Status shows `start_dip_k`.
+
 ## 0.2.2
 - Thermal disinfection is now recognised by the tank going above 61 °C, instead of assuming every Sunday night. Profile and weekly time come from the detected runs (the most recent sets the time); before the first run none is forecast. Status shows `disinfections` and `disinfection_at`.
 - Boiler heating speed is measured from the slots in which the tank temperature actually rises (the energy counter smears a charge over more slots).
