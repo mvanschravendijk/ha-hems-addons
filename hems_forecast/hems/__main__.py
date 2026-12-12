@@ -10,7 +10,7 @@ import pandas as pd
 
 from . import weather
 from .config import DATA_DIR, VERSION, load_config
-from .data import resolve_sources, sync
+from .data import resolve_sources, sync, sync_presence
 from .engine import Engine
 from .ha_client import HAClient
 from .publish import Publisher, mqtt_service
@@ -52,6 +52,7 @@ def main():
     sync(ha, store, src, cfg.history_days if full else 3)
     store.set_meta("history_synced", utcnow().isoformat())
     store.set_meta("synced_sources", src.as_dict())
+    sync_presence(ha, store, src, 10)
     weather.update(store, lat, lon, cfg.history_days)
     last_weather = time.monotonic()
 
@@ -82,6 +83,7 @@ def main():
             commands.clear()
 
             sync(ha, store, src, 1)
+            sync_presence(ha, store, src, 1)
             if time.monotonic() - last_weather > 3600:
                 weather.update(store, lat, lon, cfg.history_days)
                 last_weather = time.monotonic()

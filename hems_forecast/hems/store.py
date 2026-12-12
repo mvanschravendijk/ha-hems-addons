@@ -29,6 +29,7 @@ class Store:
                 PRIMARY KEY (issue, component, target));
             CREATE INDEX IF NOT EXISTS fc_comp_target ON forecasts (component, target);
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS presence (ts INTEGER PRIMARY KEY, n_home REAL);
             """
         )
         self.db.commit()
@@ -62,6 +63,18 @@ class Store:
     def prune_5min(self, before_ts: int):
         self.db.execute("DELETE FROM stats WHERE period='5minute' AND ts<?", (before_ts,))
         self.db.commit()
+
+    # ---------- presence ----------
+    def put_presence(self, s: pd.Series):
+        rows = [(int(ts.timestamp()), float(v)) for ts, v in s.dropna().items()]
+        self.db.executemany("INSERT OR REPLACE INTO presence VALUES (?,?)", rows)
+        self.db.commit()
+
+    def get_presence(self) -> pd.Series:
+        rows = self.db.execute("SELECT ts, n_home FROM presence ORDER BY ts").fetchall()
+        if not rows:
+            return pd.Series(dtype=float)
+        return pd.Series([r[1] for r in rows], index=pd.to_datetime([r[0] for r in rows], unit="s", utc=True))
 
     # ---------- weather ----------
     def put_weather(self, df: pd.DataFrame):

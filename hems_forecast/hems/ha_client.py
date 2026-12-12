@@ -39,6 +39,31 @@ class HAClient:
         r.raise_for_status()
         return r.json()
 
+    def get_states(self) -> list[dict]:
+        r = self._session.get(f"{self.rest}/states", timeout=60)
+        r.raise_for_status()
+        return r.json()
+
+    def history(self, entity_ids: list[str], start: datetime, end: datetime) -> dict[str, list[tuple[datetime, str]]]:
+        """State changes per entity (recorder history, typically only the last ~10 days)."""
+        out: dict[str, list[tuple[datetime, str]]] = {e: [] for e in entity_ids}
+        if not entity_ids:
+            return out
+        r = self._session.get(
+            f"{self.rest}/history/period/{start.isoformat()}",
+            params={"filter_entity_id": ",".join(entity_ids), "end_time": end.isoformat(),
+                    "minimal_response": "", "no_attributes": ""}, timeout=120)
+        r.raise_for_status()
+        for series in r.json():
+            if not series:
+                continue
+            eid = series[0].get("entity_id")
+            for row in series:
+                ts = row.get("last_changed") or row.get("last_updated")
+                if ts and eid in out:
+                    out[eid].append((datetime.fromisoformat(ts).astimezone(timezone.utc), row.get("state")))
+        return out
+
     # ---------------- WebSocket ----------------
     def _connect(self):
         ws = websocket.create_connection(self.ws_url, timeout=120)

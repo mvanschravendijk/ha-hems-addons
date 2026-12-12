@@ -27,6 +27,7 @@ class Sources:
     heat_pump_power: str = ""    # live power sensor; smoother than the cloud kWh counter where available
     heat_pump_dhw: str = ""      # DHW electricity counter (includes the element)
     dhw_tank_temp: str = ""
+    presence: list[str] = field(default_factory=list)   # device trackers of the residents
     ev: str = ""
     washer: str = ""
     dryer: str = ""
@@ -100,6 +101,18 @@ def resolve_sources(ha: HAClient, cfg: Config) -> Sources:
     if exp_fb:
         src.grid_export.append(exp_fb)
 
+    # presence: configured trackers, or the phones (companion app: GPS + battery level)
+    if cfg.presence_trackers:
+        src.presence = list(cfg.presence_trackers)
+    else:
+        try:
+            src.presence = sorted(
+                s["entity_id"] for s in ha.get_states()
+                if s["entity_id"].startswith("device_tracker.")
+                and s.get("attributes", {}).get("source_type") == "gps"
+                and "battery_level" in s.get("attributes", {}))
+        except Exception as exc:
+            log.warning("could not list device trackers: %s", exc)
     log.info("Resolved sources: %s", src.as_dict())
     return src
 
@@ -151,6 +164,34 @@ def q15_series(store: Store, stat_id: str, start: pd.Timestamp) -> pd.Series:
         fq = fq[full_hours]
         q = fq.combine_first(q) if not q.empty else fq
     return q.sort_index()
+
+
+def sync_presence(ha: HAClient, store: Store, src: Sources, days: float):
+    """Number of residents at home per 15 min, from the trackers' recorder history."""
+    if not src.presence:
+        return
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(days=days)
+    try:
+        hist = ha.history(src.presence, start, now)
+    except Exception as exc:
+        log.warning("presence history: %s", exc)
+        return
+    idx = pd.date_range(pd.Timestamp(start).ceil(Q15), pd.Timestamp(now).floor(Q15), freq=Q15, tz="UTC")
+    total = pd.Series(0.0, index=idx)
+    known = pd.Series(True, index=idx)
+    for eid in src.presence:
+        rows = [(t, st) for t, st in hist.get(eid, []) if st not in (None, "unknown", "unavailable")]
+        if not rows:
+            known[:] = False
+            continue
+        s = pd.Series([1.0 if st == "home" else 0.0 for _, st in rows],
+                      index=pd.DatetimeIndex([t for t, _ in rows])).sort_index()
+        s = s[~s.index.duplicated(keep="last")]
+        at = s.reindex(s.index.union(idx)).ffill().reindex(idx)   # state at each slot boundary
+        known &= at.notna()
+        total = total + at.fillna(0)
+    store.put_presence(total[known])
 
 
 def q15_mean(store: Store, key: str, start: pd.Timestamp) -> pd.Series:
@@ -213,6 +254,8 @@ def component_actuals(store: Store, src: Sources, start: pd.Timestamp, end: pd.T
     dhw = dev(src.heat_pump_dhw, False) if src.heat_pump_dhw else pd.Series(np.nan, index=idx)
     df["hp_dhw"] = dhw.clip(lower=0, upper=hp)   # DHW can't exceed the total in a slot
     df["hp_heating"] = (hp - dhw.fillna(0)).clip(lower=0)
+    pres = store.get_presence()
+    df["n_home"] = pres.reindex(idx) if not pres.empty else np.nan
     df["tank_temp"] = (q15_mean(store, "temp:" + src.dhw_tank_temp, start).reindex(idx)
                        if src.dhw_tank_temp else np.nan)
     return df

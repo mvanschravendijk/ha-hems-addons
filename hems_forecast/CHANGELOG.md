@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+- **Presence**: number of residents at home per 15 min from the phones' device trackers (auto-detected: companion-app trackers with GPS and battery level; or set `presence_trackers`). History comes from the recorder (usually ~10 days) and is stored by the add-on from now on.
+- **House and rest** use the stateful model (like space heating): recent use at the moment of forecasting (3 h / 24 h), lead time, and presence then (who is home, for how long, same time yesterday / last week).
+- **Band calibration**: per component the P10–P90 band is widened so that ~80 % of the measurements of the last 14 days (24 h ahead) fall inside. Factor shown per component in the status (`scores.<c>.band_factor`); coverage scores use the calibrated band.
+- Fix: the daily backtest error of models trained on two lead-time copies per slot was counted twice.
+
 ## 0.2.5
 - Hot water: tank cooling learned separately for weekdays and weekends (e.g. a later morning shower), plus busy and quiet days (bath evenings) → the boiler part now has a real band: P10 = quiet day, P90 = busy day.
 - New forecast `tank_temp` (°C): the expected boiler temperature for the next 48 h with low/high band, scored against the measured tank temperature (error in K). Sensors `sensor.hems_forecast_tank_temp`, `_history`, `_mae_*`.

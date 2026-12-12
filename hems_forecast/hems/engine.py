@@ -30,6 +30,16 @@ def _kw(v):
             for x in v]
 
 
+def _scale_band(df: pd.DataFrame, s: float) -> pd.DataFrame:
+    """Widen the P10–P90 band around P50 by factor s (calibration)."""
+    if s == 1.0 or df.empty:
+        return df
+    out = df.copy()
+    out["p10"] = df.p50 - s * (df.p50 - df.p10)
+    out["p90"] = df.p50 + s * (df.p90 - df.p50)
+    return out
+
+
 class Engine:
     def __init__(self, store: Store, src: Sources, tz: str, regime_dates: list[str], history_days: int,
                  model_path, solar_incomplete_until: str = "", dhw_rules: tuple = (52.0, 50.0, 57.5),
@@ -70,10 +80,14 @@ class Engine:
                 except ValueError as exc:
                     log.warning("heat pump v2 failed (%s), using the generic model", exc)
             y = act[c]
-            X = M.features(act.index, w, y, self.tz, self.regimes)
-            cm = M.ComponentModel(c)
             try:
-                cm.fit(X, y)
+                if c in ("house", "rest"):
+                    cm = M.StatefulModel(c)
+                    cm.fit_series(y, w, self.tz, self.regimes, act["n_home"])
+                else:
+                    X = M.features(act.index, w, y, self.tz, self.regimes)
+                    cm = M.ComponentModel(c)
+                    cm.fit(X, y)
             except ValueError as exc:
                 log.warning("skip %s: %s", c, exc)
                 continue
@@ -116,8 +130,10 @@ class Engine:
                     out[k] = fc
                 continue
             y = hist[c]
-            X = M.features(idx, w, y, self.tz, self.regimes)
-            fc = cm.predict(X)
+            if isinstance(cm, M.StatefulModel):
+                fc = cm.forecast(idx, w, y, self.tz, self.regimes, hist["n_home"])
+            else:
+                fc = cm.predict(M.features(idx, w, y, self.tz, self.regimes))
             self.store.put_forecast(int(issue.timestamp()), c, fc)
             out[c] = fc
         if ha is not None:
@@ -128,7 +144,24 @@ class Engine:
                 out["solar"] = fc
         return out
 
-    def score(self, now: pd.Timestamp, component: str, act: pd.DataFrame) -> dict:
+    def band_factor(self, now: pd.Timestamp, component: str, act: pd.DataFrame) -> float:
+        """Factor that makes the P10–P90 band of past forecasts (24 h ahead, last 14 days)
+        contain ~80 % of what was measured. 1 = band was right; > 1 = band was too narrow."""
+        end = now.floor("15min")
+        hs = self.store.horizon_series(component, int((end - pd.Timedelta(days=14)).timestamp()),
+                                       int(end.timestamp()), 24)
+        if hs.empty or component not in act:
+            return 1.0
+        j = hs.join(act[component].rename("y"), how="inner").dropna()
+        lo, hi = (j.p50 - j.p10), (j.p90 - j.p50)
+        need = np.where(j.y < j.p50, (j.p50 - j.y) / lo.where(lo > 1e-6),
+                        np.where(j.y > j.p50, (j.y - j.p50) / hi.where(hi > 1e-6), 0.0))
+        need = need[~np.isnan(need)]
+        if len(need) < 96:
+            return 1.0
+        return float(np.clip(np.quantile(need, 0.8), 1.0, 5.0))
+
+    def score(self, now: pd.Timestamp, component: str, act: pd.DataFrame, band: float = 1.0) -> dict:
         """Horizon-shifted forecasts for the last 48 h (dashboard) and
         error metrics over the last 7 days."""
         end = now.floor("15min")
@@ -138,6 +171,7 @@ class Engine:
         idx2 = pd.date_range(s2, end, freq="15min", tz="UTC", inclusive="left")
         for h in HORIZONS_H:
             hs = self.store.horizon_series(component, int(s7.timestamp()), int(end.timestamp()), h)
+            hs = _scale_band(hs, band) if not hs.empty else hs
             res["series"][h] = hs["p50"].reindex(idx2) if not hs.empty else pd.Series(np.nan, index=idx2)
             if hs.empty:
                 res["mae"][h] = None
@@ -159,8 +193,12 @@ class Engine:
         act = self.actuals(now, 8)
         summary = {}
         local_day = now.tz_convert(self.tz).normalize()
+        bands = self.store.get_meta("band_factors", {}) or {}
         for c, fc in fcs.items():
-            sc = self.score(now, c, act)
+            band = self.band_factor(now, c, act)
+            bands[c] = round(band, 2)
+            fc = _scale_band(fc, band)
+            sc = self.score(now, c, act, band)
             # day totals (kWh) in local time: measured so far + expected rest of today, and tomorrow
             if c in LEVELS:
                 summary[c] = {"mae": sc["mae"], "coverage": sc["coverage"]}
@@ -205,5 +243,8 @@ class Engine:
                 "coverage_24h": sc["coverage"].get(24)})
             for h in HORIZONS_H:
                 pub.state(f"forecast_{c}_mae_{h}h", sc["mae"][h])
+        self.store.set_meta("band_factors", bands)
+        for c in summary:
+            summary[c]["band_factor"] = bands.get(c, 1.0)
         self.store.prune_forecasts(int(now.timestamp()))
         return summary

@@ -89,8 +89,10 @@ class ComponentModel:
             self.backtest = {
                 "mae_kw": round(float(np.mean(np.abs(p - yt))) * 4, 3),
                 "naive_7d_mae_kw": round(float(np.mean(np.abs(naive[nm] - yt[nm]))) * 4, 3) if nm.any() else None,
+                # daily error on one copy only (stateful models train on 2 copies per slot)
                 "daily_mae_kwh": round(float(np.mean(np.abs(
-                    pd.Series(p - yt, index=y.index[te]).groupby(y.index[te].floor("D")).sum()))), 2),
+                    pd.Series(p - yt, index=y.index[te])[y.index[te].second == 0]
+                    .pipe(lambda d: d.groupby(d.index.floor("D")).sum())))), 2),
                 "days": holdout_days,
             }
         for q in QUANTILES:
@@ -119,3 +121,61 @@ def load(path: Path) -> dict | None:
     except Exception as exc:  # incompatible after an upgrade → retrain
         log.warning("could not load models (%s), retraining", exc)
         return None
+
+
+SLOT = pd.Timedelta(minutes=15)
+
+
+def stateful_features(idx: pd.DatetimeIndex, issue: pd.DatetimeIndex, weather: pd.DataFrame, y: pd.Series,
+                      tz: str, regimes, presence: pd.Series | None = None) -> pd.DataFrame:
+    """Generic features + what was known at the moment the forecast is made:
+    recent use (3 h / 24 h), lead time, temperature then, and who is home then."""
+    X = features(idx, weather, y, tz, regimes)
+    X["lead_h"] = ((idx - issue) / pd.Timedelta(hours=1)).to_numpy()
+    r3 = y.rolling("3h", min_periods=8).mean()
+    r24 = y.rolling("24h", min_periods=64).mean()
+    X["recent_3h"] = r3.reindex(issue - SLOT).to_numpy()
+    X["recent_24h"] = r24.reindex(issue - SLOT).to_numpy()
+    X["temp_issue"] = weather["temp"].reindex(issue).to_numpy()
+    if presence is not None and not presence.empty:
+        pr = presence.sort_index()
+        n_now = pr.reindex(issue - SLOT).to_numpy()
+        X["home_now"] = n_now
+        X["nobody_home_now"] = np.where(np.isnan(n_now), np.nan, (n_now == 0).astype(float))
+        # how long the current presence state has lasted (h), capped at 48
+        changed = (pr != pr.shift()).cumsum()
+        start = pr.index.to_series().groupby(changed.to_numpy()).transform("min")
+        dur = ((pr.index.to_series() - start) / pd.Timedelta(hours=1)).clip(upper=48)
+        X["home_state_h"] = dur.reindex(issue - SLOT).to_numpy()
+        # same slot yesterday / a week ago: habits
+        X["home_1d"] = pr.reindex(idx - DAY).to_numpy()
+        X["home_7d"] = pr.reindex(idx - 7 * DAY).to_numpy()
+    else:
+        for c in ("home_now", "nobody_home_now", "home_state_h", "home_1d", "home_7d"):
+            X[c] = np.nan
+    return X
+
+
+class StatefulModel(ComponentModel):
+    """Quantile model with recent state, lead time and presence. Trained with two
+    randomly sampled lead times (0–48 h) per slot, so one model serves all horizons."""
+
+    def fit_series(self, y: pd.Series, weather: pd.DataFrame, tz: str, regimes,
+                   presence: pd.Series | None = None, seed: int = 1):
+        rng = np.random.default_rng(seed)
+        Xs, ys = [], []
+        for k in range(2):
+            lead = rng.integers(0, 192, len(y)) * SLOT
+            issue = pd.DatetimeIndex(y.index - lead)
+            Xk = stateful_features(y.index, issue, weather, y, tz, regimes, presence)
+            shift = pd.Timedelta(seconds=k)   # keeps the index unique and in time order
+            Xs.append(Xk.set_axis(y.index + shift))
+            ys.append(y.set_axis(y.index + shift))
+        X, yy = pd.concat(Xs), pd.concat(ys)
+        order = np.argsort(X.index.values, kind="stable")
+        self.fit(X.iloc[order], yy.iloc[order])
+
+    def forecast(self, idx: pd.DatetimeIndex, weather: pd.DataFrame, y_hist: pd.Series, tz: str, regimes,
+                 presence: pd.Series | None = None) -> pd.DataFrame:
+        issue = pd.DatetimeIndex([idx[0]] * len(idx))
+        return self.predict(stateful_features(idx, issue, weather, y_hist, tz, regimes, presence))

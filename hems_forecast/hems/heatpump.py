@@ -224,16 +224,8 @@ def blocks_from_state(state: dict | None, idx: pd.DatetimeIndex) -> list[tuple[p
     return blocks
 
 
-def heating_features(idx: pd.DatetimeIndex, issue: pd.DatetimeIndex, weather: pd.DataFrame, y: pd.Series,
-                     tz: str, regimes) -> pd.DataFrame:
-    X = M.features(idx, weather, y, tz, regimes)
-    X["lead_h"] = ((idx - issue) / pd.Timedelta(hours=1)).to_numpy()
-    r3 = y.rolling("3h", min_periods=8).mean()
-    r24 = y.rolling("24h", min_periods=64).mean()
-    X["recent_3h"] = r3.reindex(issue - SLOT).to_numpy()
-    X["recent_24h"] = r24.reindex(issue - SLOT).to_numpy()
-    X["temp_issue"] = weather["temp"].reindex(issue).to_numpy()
-    return X
+def heating_features(idx, issue, weather, y, tz, regimes, presence=None) -> pd.DataFrame:
+    return M.stateful_features(idx, issue, weather, y, tz, regimes, presence)
 
 
 class HeatPumpModel:
@@ -251,7 +243,8 @@ class HeatPumpModel:
         for k in range(2):   # two random lead times per slot; +k seconds keeps the index unique
             lead = rng.integers(0, 192, len(y)) * SLOT
             issue = (act.index - lead)
-            Xk = heating_features(act.index, pd.DatetimeIndex(issue), weather, y, tz, regimes)
+            Xk = heating_features(act.index, pd.DatetimeIndex(issue), weather, y, tz, regimes,
+                                  act["n_home"] if "n_home" in act else None)
             shift = pd.Timedelta(seconds=k)
             Xs.append(Xk.set_axis(act.index + shift))
             ys.append(y.set_axis(act.index + shift))
@@ -281,7 +274,8 @@ class HeatPumpModel:
     def forecast(self, now: pd.Timestamp, idx: pd.DatetimeIndex, weather: pd.DataFrame, hist: pd.DataFrame,
                  tz: str, regimes, tank_now: float, blocks) -> dict[str, pd.DataFrame]:
         issue = pd.DatetimeIndex([idx[0]] * len(idx))
-        X = heating_features(idx, issue, weather, hist["hp_heating"], tz, regimes)
+        X = heating_features(idx, issue, weather, hist["hp_heating"], tz, regimes,
+                             hist["n_home"] if "n_home" in hist else None)
         heat = self.heating.predict(X)
         # is a charge running right now? (energy in the last complete slots, or the tank rising)
         recent = hist["hp_dhw"].dropna().iloc[-2:]
