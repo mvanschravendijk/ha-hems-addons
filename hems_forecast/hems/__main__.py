@@ -124,8 +124,14 @@ def main():
                      {c: v["mae"] for c, v in status["scores"].items()})
         except Exception as exc:
             log.error("cycle failed: %s\n%s", exc, traceback.format_exc())
-            status["error"] = str(exc)
-            pub.state("forecaster_status", "error", status)
+            status["error"] = str(exc)[:300]
+            try:
+                pub.state("forecaster_status", "error", status)
+            except Exception:
+                pass
+            wake.wait(60)          # try again in a minute instead of waiting for the next quarter
+            wake.clear()
+            continue
 
         # next run: 1 minute after the next quarter (statistics are then complete)
         t = time.time()

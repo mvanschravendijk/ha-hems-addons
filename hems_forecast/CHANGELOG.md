@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.2
+- More robust during a Home Assistant restart: connection attempts are retried for ~2 minutes, and a failed cycle is retried after a minute instead of at the next quarter.
+
 ## 0.4.1
 - **Price forecast** (`sensor.hems_forecast_price`, EUR/kWh all-in, P10/P50/P90 per 15 min): Tibber prices where published; beyond that the stroomvoorspeller.nl forecast (market price with low/high band, CC-BY 4.0), converted to the Tibber price with VAT and an offset measured on the hours where both are known. Attribute `known` marks Tibber slots. Scored against the Tibber prices once published (24/48 h ahead).
 - The EV planner uses this price path instead of "same time yesterday + margin".

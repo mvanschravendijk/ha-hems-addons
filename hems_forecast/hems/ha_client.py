@@ -7,6 +7,7 @@ import itertools
 import json
 import logging
 import os
+import time
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -76,7 +77,11 @@ class HAClient:
         self._ws = ws
 
     def call(self, payload: dict):
-        for attempt in range(2):
+        # retries cover a Home Assistant restart (the Supervisor answers 502 meanwhile)
+        waits = [0, 5, 10, 20, 30, 60]
+        for attempt, wait in enumerate(waits):
+            if wait:
+                time.sleep(wait)
             try:
                 if self._ws is None:
                     self._connect()
@@ -90,9 +95,10 @@ class HAClient:
                     raise RuntimeError(f"HA call {payload.get('type')} failed: {msg.get('error')}")
                 return msg.get("result")
             except (websocket.WebSocketException, OSError) as exc:
-                log.warning("websocket error (%s), reconnecting", exc)
+                if attempt == 0:
+                    log.warning("websocket error (%s), reconnecting", str(exc)[:120])
                 self._ws = None
-                if attempt:
+                if attempt == len(waits) - 1:
                     raise
         return None
 
