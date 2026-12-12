@@ -32,6 +32,7 @@ The first start loads up to `history_days` of history and trains; on the ODROID 
 | `ev`, `washer`, `dryer` | Energy statistics; leave empty to find them by name in the Energy dashboard |
 | `grid_import_fallback`, `grid_export_fallback` | Statistics used for hours without P1 data; empty = Tibber found automatically |
 | `presence_trackers` | Device trackers of the residents (phones). Empty = all companion-app trackers (GPS with battery level) |
+| `washer_device`, `dryer_device` | Miele status entity per appliance (e.g. `sensor.wasmachine`); empty = derived from the energy sensor's name |
 | `regime_dates` | Moments the house behaved differently afterwards (settings changes), ISO format |
 | `solar_incomplete_until` | Before this moment not all inverters were in Home Assistant; sunny slots before it are left out of the house/rest training |
 | `history_days` | Training history |

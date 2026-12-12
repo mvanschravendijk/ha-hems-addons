@@ -28,6 +28,8 @@ class Sources:
     heat_pump_dhw: str = ""      # DHW electricity counter (includes the element)
     dhw_tank_temp: str = ""
     presence: list[str] = field(default_factory=list)   # device trackers of the residents
+    washer_device: str = ""     # Miele status entity, e.g. sensor.wasmachine
+    dryer_device: str = ""
     ev: str = ""
     washer: str = ""
     dryer: str = ""
@@ -100,6 +102,17 @@ def resolve_sources(ha: HAClient, cfg: Config) -> Sources:
         src.grid_import.append(imp_fb)
     if exp_fb:
         src.grid_export.append(exp_fb)
+
+    # Miele status entities: option, or the energy sensor without "_energy_consumption"
+    def device(option: str, energy: str) -> str:
+        if option:
+            return option
+        for suf in ("_energy_consumption", "_energieverbruik", "_energy"):
+            if energy.endswith(suf):
+                return energy[: -len(suf)]
+        return ""
+    src.washer_device = device(cfg.washer_device, src.washer)
+    src.dryer_device = device(cfg.dryer_device, src.dryer)
 
     # presence: configured trackers, or the phones (companion app: GPS + battery level)
     if cfg.presence_trackers:
@@ -250,6 +263,8 @@ def component_actuals(store: Store, src: Sources, start: pd.Timestamp, end: pd.T
     df["house"] = total - ev
     df["heat_pump"] = hp
     df["washer_dryer"] = wd
+    df["washer"] = dev(src.washer, True) if src.washer else np.nan
+    df["dryer"] = dev(src.dryer, True) if src.dryer else np.nan
     df["rest"] = total - ev - hp - wd
     dhw = dev(src.heat_pump_dhw, False) if src.heat_pump_dhw else pd.Series(np.nan, index=idx)
     df["hp_dhw"] = dhw.clip(lower=0, upper=hp)   # DHW can't exceed the total in a slot

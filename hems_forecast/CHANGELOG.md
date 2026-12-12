@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+- Washer and dryer: known Miele runs on top of the pattern model.
+  - Learned per appliance from its energy counter (last 90 days): typical kWh, duration and the shape of the power over a run; and how often / how long after a washer run the dryer starts.
+  - Running: the rest of the run from the remaining (and elapsed) time. Programmed / waiting to start: the whole run at the start time. A dryer run is expected after the washer (in P50 if it follows more than half of the time, always in P90).
+  - Miele entities are found from the energy sensor's name (e.g. `sensor.wasmachine_energy_consumption` → `sensor.wasmachine`, `_remaining_time`, `_elapsed_time`, `_start`, `_start_in`, `_finish`), or set `washer_device` / `dryer_device`.
+  - Learned values in the status: `last_train.models.washer_dryer.runs`.
+
 ## 0.3.0
 - **Presence**: number of residents at home per 15 min from the phones' device trackers (auto-detected: companion-app trackers with GPS and battery level; or set `presence_trackers`). History comes from the recorder (usually ~10 days) and is stored by the add-on from now on.
 - **House and rest** use the stateful model (like space heating): recent use at the moment of forecasting (3 h / 24 h), lead time, and presence then (who is home, for how long, same time yesterday / last week).

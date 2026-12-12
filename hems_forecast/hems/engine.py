@@ -10,6 +10,7 @@ import pandas as pd
 from . import model as M
 from . import weather
 from .data import Sources, component_actuals
+from . import miele as MI
 from .heatpump import HeatPumpModel, blocks_from_state
 from .store import HORIZONS_H, Store
 
@@ -88,6 +89,15 @@ class Engine:
                     X = M.features(act.index, w, y, self.tz, self.regimes)
                     cm = M.ComponentModel(c)
                     cm.fit(X, y)
+                    if c == "washer_dryer":
+                        cm.miele = MI.learn(act["washer"], act["dryer"])
+                        cm.backtest["runs"] = {
+                            "washer": {"runs": cm.miele.washer.n_runs, "kwh": round(cm.miele.washer.kwh, 2),
+                                       "hours": round(cm.miele.washer.slots / 4, 1)},
+                            "dryer": {"runs": cm.miele.dryer.n_runs, "kwh": round(cm.miele.dryer.kwh, 2),
+                                      "hours": round(cm.miele.dryer.slots / 4, 1)},
+                            "dryer_after_washer": cm.miele.p_dryer_after,
+                            "gap_hours": round(cm.miele.gap_slots / 4, 2)}
             except ValueError as exc:
                 log.warning("skip %s: %s", c, exc)
                 continue
@@ -134,6 +144,17 @@ class Engine:
                 fc = cm.forecast(idx, w, y, self.tz, self.regimes, hist["n_home"])
             else:
                 fc = cm.predict(M.features(idx, w, y, self.tz, self.regimes))
+                if c == "washer_dryer" and getattr(cm, "miele", None) is not None and ha is not None:
+                    try:
+                        ws = MI.read_state(ha, self.src.washer_device) if self.src.washer_device else {}
+                        ds = MI.read_state(ha, self.src.dryer_device) if self.src.dryer_device else {}
+                        known, mask = MI.known_runs(idx, cm.miele, ws, ds)
+                        if mask.any():
+                            fc = MI.combine(fc, known, mask)
+                            log.info("Miele: known runs (washer %s, dryer %s), %.2f kWh",
+                                     ws.get("status"), ds.get("status"), known.p50.sum())
+                    except Exception as exc:
+                        log.warning("Miele runs: %s", exc)
             self.store.put_forecast(int(issue.timestamp()), c, fc)
             out[c] = fc
         if ha is not None:
