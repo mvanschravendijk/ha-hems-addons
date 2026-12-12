@@ -45,7 +45,8 @@ def main():
 
     pub = Publisher(cfg.mqtt_prefix, on_command)
     pub.connect(mqtt_service())
-    pub.discovery(COMPONENTS + ("hp_heating", "hp_dhw", "solar", "tank_temp"), {"tank_temp": "°C"})
+    pub.discovery(COMPONENTS + ("hp_heating", "hp_dhw", "solar", "tank_temp", "price"),
+                  {"tank_temp": "°C", "price": "EUR/kWh"})
     if cfg.ev_planner:
         pub._sensor("ev_plan", "EV plan (add-on)", icon="mdi:calendar-clock")
 
@@ -111,7 +112,7 @@ def main():
             if cfg.ev_planner:
                 try:
                     fcs = getattr(engine, "last_forecasts", {}) or {}
-                    plan = PL.plan_ev(now, PL.read_inputs(ha), PL.get_prices(ha, now),
+                    plan = PL.plan_ev(now, PL.read_inputs(ha), fcs.get("price"),
                                       fcs.get("house"), fcs.get("solar"), cfg.grid_limit_a)
                     pub.state("ev_plan", plan["state"], {k: v for k, v in plan.items() if k != "state"})
                     status["ev_plan"] = {k: plan[k] for k in ("state", "needed_kwh", "est_cost_eur",

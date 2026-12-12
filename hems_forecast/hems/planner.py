@@ -95,7 +95,7 @@ def price_path(idx: pd.DatetimeIndex, known: pd.Series) -> tuple[np.ndarray, np.
     return np.where(isknown, p, est), isknown
 
 
-def plan_ev(now: pd.Timestamp, inp: dict, prices: pd.Series, house: pd.DataFrame | None,
+def plan_ev(now: pd.Timestamp, inp: dict, prices: pd.DataFrame | None, house: pd.DataFrame | None,
             solar: pd.DataFrame | None, grid_limit_a: float = 23.0) -> dict:
     guest = inp["session"] == "guest"
     soc, cap, target = inp["soc"], inp["cap"], inp["target"]
@@ -119,7 +119,13 @@ def plan_ev(now: pd.Timestamp, inp: dict, prices: pd.Series, house: pd.DataFrame
     markup = inp["markup"]
     limit_kw = grid_limit_a * V * 3 / 1000
 
-    price, known = price_path(idx, prices) if n else (np.array([]), np.array([], bool))
+    # prices: Tibber where known, stroomvoorspeller.nl forecast beyond (see prices.py)
+    if n and prices is not None and not prices.empty:
+        pr = prices.reindex(idx)
+        price = pr["p50"].ffill().fillna(0.30).to_numpy()
+        known = pr["known"].fillna(False).astype(bool).to_numpy() if "known" in pr else np.zeros(n, bool)
+    else:
+        price, known = np.full(n, 0.30), np.zeros(n, bool)
     h50 = house["p50"].reindex(idx).fillna(0.1).to_numpy() * 4 if house is not None and n else np.full(n, 0.4)
     h90 = house["p90"].reindex(idx).fillna(0.2).to_numpy() * 4 if house is not None and n else np.full(n, 0.8)
     scol = "p10" if inp["conservative"] else "p50"

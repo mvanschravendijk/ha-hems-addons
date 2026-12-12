@@ -8,6 +8,7 @@
 | `heat_pump` | Heat pump electricity = `hp_heating` (space heating, learned model) + `hp_dhw` (hot-water charges and Sunday disinfection, simulated from the tank temperature and the boost rules) |
 | `washer_dryer` | Washer + dryer |
 | `rest` | Everything else (house − heat pump − washer − dryer) |
+| `price` | Electricity price (EUR/kWh, all-in): Tibber where published, beyond that the [stroomvoorspeller.nl](https://stroomvoorspeller.nl) forecast (CC-BY 4.0) converted to your Tibber price |
 | `solar` | Solar production of all inverters – from the Helios Forecast integration (all installations summed); a learned correction follows later |
 
 EV charging is planned by the EV package; it joins the forecast once the planner moves into this add-on.

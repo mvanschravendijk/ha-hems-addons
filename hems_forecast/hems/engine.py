@@ -11,11 +11,12 @@ from . import model as M
 from . import weather
 from .data import Sources, component_actuals
 from . import miele as MI
+from . import prices as PR
 from .heatpump import HeatPumpModel, blocks_from_state
 from .store import HORIZONS_H, Store
 
 log = logging.getLogger(__name__)
-LEVELS = {"tank_temp": "°C"}   # components that are levels, not energy per slot
+LEVELS = {"tank_temp": "°C", "price": "EUR/kWh"}   # components that are levels, not energy per slot
 SLOTS = 196  # 49 h stored, so a 48-h-ahead value exists for every slot
 PUBLISH = 192  # 48 h published
 
@@ -36,7 +37,7 @@ def _scale_band(df: pd.DataFrame, s: float) -> pd.DataFrame:
     if s == 1.0 or df.empty:
         return df
     out = df.copy()
-    out["p10"] = df.p50 - s * (df.p50 - df.p10)
+    out["p10"] = df.p50 - s * (df.p50 - df.p10)   # other columns (e.g. "known") are kept
     out["p90"] = df.p50 + s * (df.p90 - df.p50)
     return out
 
@@ -158,6 +159,16 @@ class Engine:
             self.store.put_forecast(int(issue.timestamp()), c, fc)
             out[c] = fc
         if ha is not None:
+            try:
+                tib = PR.tibber_prices(ha, now)
+                if not tib.empty:
+                    self.store.put_stats("q15", {"price:tibber": list(zip(tib.index, tib.values))})
+                hist_p = self.store.get_stats("price:tibber", "q15", int((now - pd.Timedelta(days=3)).timestamp()))
+                pdf, self.price_info = PR.build(idx, hist_p if not hist_p.empty else tib, PR.fetch_sv())
+                self.store.put_forecast(int(issue.timestamp()), "price", pdf[["p10", "p50", "p90"]])
+                out["price"] = pdf
+            except Exception as exc:
+                log.warning("price forecast: %s", exc)
             from .solar import helios_forecast
             fc = helios_forecast(ha, idx)
             if fc is not None:
@@ -213,6 +224,8 @@ class Engine:
         fcs = self.forecast(now, ha)
         self.last_forecasts = fcs
         act = self.actuals(now, 8)
+        tp = self.store.get_stats("price:tibber", "q15", int((now - pd.Timedelta(days=15)).timestamp()))
+        act["price"] = tp.reindex(act.index) if not tp.empty else np.nan
         summary = {}
         local_day = now.tz_convert(self.tz).normalize()
         bands = self.store.get_meta("band_factors", {}) or {}
@@ -227,9 +240,15 @@ class Engine:
                 if pub is not None:
                     f = fc.iloc[:PUBLISH]
                     u = LEVELS[c]
-                    pub.state(f"forecast_{c}", round(float(f.p50.iloc[0]), 2), {
+                    extra = {}
+                    if "known" in f:
+                        extra["known"] = [bool(x) for x in f["known"]]
+                    if c == "price":
+                        extra.update(getattr(self, "price_info", {}) or {})
+                        extra["attribution"] = "Forecast beyond Tibber: stroomvoorspeller.nl (CC-BY 4.0)"
+                    pub.state(f"forecast_{c}", round(float(f.p50.iloc[0]), 4), {
                         "issued": f.index[0].isoformat(), "start": f.index[0].isoformat(), "step_min": 15,
-                        "unit": u, "p10": _conv(f.p10, 1), "p50": _conv(f.p50, 1), "p90": _conv(f.p90, 1)})
+                        "unit": u, "p10": _conv(f.p10, 1), "p50": _conv(f.p50, 1), "p90": _conv(f.p90, 1), **extra})
                     pub.state(f"forecast_{c}_history", sc["mae"].get(24), {
                         "start": sc["start"].isoformat(), "step_min": 15, "unit": u,
                         "actual": _conv(sc["actual"], 1),

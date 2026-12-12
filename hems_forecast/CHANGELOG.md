@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+- **Price forecast** (`sensor.hems_forecast_price`, EUR/kWh all-in, P10/P50/P90 per 15 min): Tibber prices where published; beyond that the stroomvoorspeller.nl forecast (market price with low/high band, CC-BY 4.0), converted to the Tibber price with VAT and an offset measured on the hours where both are known. Attribute `known` marks Tibber slots. Scored against the Tibber prices once published (24/48 h ahead).
+- The EV planner uses this price path instead of "same time yesterday + margin".
+
 ## 0.4.0
 - **EV planner v1** (option `ev_planner`, on by default), running next to the Jinja planner of the EV package ("shadow mode"): publishes `sensor.hems_ev_plan` with the same states and attributes as `sensor.ev_charge_plan` (needed_kwh, deadline, threshold_price, est_cost_eur, next_grid_slot, plan …) plus `ev_kw` (planned charging power per 15 min).
   - Reads the EV package's helpers (target, ready-by, battery, max current, phases, markup, conservative, auto phase switching) and `sensor.ev_soc` / `sensor.ev_session_type`.

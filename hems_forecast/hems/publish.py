@@ -26,6 +26,7 @@ DEVICE = {"identifiers": ["hems_forecaster"], "name": "HEMS Forecaster",
           "manufacturer": "ha-hems-addons", "model": "Forecast add-on", "sw_version": VERSION}
 NAMES = {"house": "Huis (excl. EV)", "heat_pump": "Warmtepomp", "solar": "Zon",
          "hp_heating": "Warmtepomp verwarming", "hp_dhw": "Warmtepomp boiler", "tank_temp": "Boilertemperatuur",
+         "price": "Stroomprijs",
          "washer_dryer": "Wasmachine + droger", "rest": "Restverbruik"}
 
 
@@ -92,7 +93,7 @@ class Publisher:
         for c in components:
             n = NAMES.get(c, c)
             unit = levels.get(c, "kW")
-            dc = "temperature" if unit == "°C" else "power"
+            dc = {"°C": "temperature", "kW": "power"}.get(unit)
             self._sensor(f"forecast_{c}", f"Forecast {n}", unit, dc, icon="mdi:chart-bell-curve")
             self._sensor(f"forecast_{c}_history", f"Forecast {n} historie", unit, icon="mdi:history")
             for h in (1, 24, 48):
