@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+- **EV planner v1** (option `ev_planner`, on by default), running next to the Jinja planner of the EV package ("shadow mode"): publishes `sensor.hems_ev_plan` with the same states and attributes as `sensor.ev_charge_plan` (needed_kwh, deadline, threshold_price, est_cost_eur, next_grid_slot, plan …) plus `ev_kw` (planned charging power per 15 min).
+  - Reads the EV package's helpers (target, ready-by, battery, max current, phases, markup, conservative, auto phase switching) and `sensor.ev_soc` / `sensor.ev_session_type`.
+  - Uses the forecaster's house load (P50; P90 keeps charging under the connection limit `grid_limit_a`, default 23 A per phase) and solar (P10 when conservative), Tibber prices via `tibber.get_prices` with an estimate for unknown slots, over the whole period until the ready-by time.
+  - Publish anything to `hems/cmd/replan` to re-plan right away.
+
 ## 0.3.1
 - Washer and dryer: known Miele runs on top of the pattern model.
   - Learned per appliance from its energy counter (last 90 days): typical kWh, duration and the shape of the power over a run; and how often / how long after a washer run the dryer starts.

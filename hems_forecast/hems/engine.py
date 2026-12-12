@@ -211,6 +211,7 @@ class Engine:
 
     def cycle(self, now: pd.Timestamp, pub=None, ha=None) -> dict:
         fcs = self.forecast(now, ha)
+        self.last_forecasts = fcs
         act = self.actuals(now, 8)
         summary = {}
         local_day = now.tz_convert(self.tz).normalize()

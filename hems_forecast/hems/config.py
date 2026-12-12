@@ -8,7 +8,7 @@ from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("HEMS_DATA", "/data"))
 OPTIONS_PATH = Path(os.environ.get("HEMS_OPTIONS", DATA_DIR / "options.json"))
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 
 
 @dataclass
@@ -23,6 +23,8 @@ class Config:
     dhw_boost_target: float = 57.5
     presence_trackers: list[str] = field(default_factory=list)
     washer_device: str = ""
+    ev_planner: bool = True
+    grid_limit_a: float = 23.0
     dryer_device: str = ""
     ev: str = ""
     washer: str = ""
