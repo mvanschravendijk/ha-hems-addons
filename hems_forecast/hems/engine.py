@@ -220,8 +220,16 @@ class Engine:
         res["start"] = s2
         return res
 
-    def cycle(self, now: pd.Timestamp, pub=None, ha=None) -> dict:
+    def cycle(self, now: pd.Timestamp, pub=None, ha=None, extras=None) -> dict:
         fcs = self.forecast(now, ha)
+        if extras is not None:
+            try:
+                issue = int(now.floor("15min").timestamp())
+                for k, df in (extras(fcs, now) or {}).items():
+                    self.store.put_forecast(issue, k, df[["p10", "p50", "p90"]])
+                    fcs[k] = df
+            except Exception as exc:
+                log.error("planners failed: %s", exc)
         self.last_forecasts = fcs
         act = self.actuals(now, 8)
         tp = self.store.get_stats("price:tibber", "q15", int((now - pd.Timedelta(days=15)).timestamp()))

@@ -26,7 +26,7 @@ DEVICE = {"identifiers": ["hems_forecaster"], "name": "HEMS Forecaster",
           "manufacturer": "ha-hems-addons", "model": "Forecast add-on", "sw_version": VERSION}
 NAMES = {"house": "Huis (excl. EV)", "heat_pump": "Warmtepomp", "solar": "Zon",
          "hp_heating": "Warmtepomp verwarming", "hp_dhw": "Warmtepomp boiler", "tank_temp": "Boilertemperatuur",
-         "price": "Stroomprijs",
+         "price": "Stroomprijs", "ev": "Auto (gepland)", "total": "Totaal incl. auto",
          "washer_dryer": "Wasmachine + droger", "rest": "Restverbruik"}
 
 

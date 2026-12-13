@@ -15,7 +15,7 @@ from .engine import Engine
 from .ha_client import HAClient
 from .publish import Publisher, mqtt_service
 from .model import COMPONENTS
-from . import planner as PL
+from .plans import make_extras
 from .store import Store
 
 log = logging.getLogger("hems")
@@ -45,10 +45,11 @@ def main():
 
     pub = Publisher(cfg.mqtt_prefix, on_command)
     pub.connect(mqtt_service())
-    pub.discovery(COMPONENTS + ("hp_heating", "hp_dhw", "solar", "tank_temp", "price"),
+    pub.discovery(COMPONENTS + ("hp_heating", "hp_dhw", "solar", "tank_temp", "price", "ev", "total"),
                   {"tank_temp": "°C", "price": "EUR/kWh"})
     if cfg.ev_planner:
         pub._sensor("ev_plan", "EV plan (add-on)", icon="mdi:calendar-clock")
+    pub._sensor("dhw_plan", "Boiler plan (add-on)", icon="mdi:water-boiler-auto")
 
     # initial history
     # full history on the first start and whenever the set of sources changed
@@ -105,20 +106,10 @@ def main():
 
             t0 = time.monotonic()
             pub.online()  # re-assert availability every cycle (guards against a late LWT after a restart)
-            status["scores"] = engine.cycle(now, pub, ha)
+            status["scores"] = engine.cycle(now, pub, ha, make_extras(engine, ha, pub, cfg, status))
             status["last_run"] = now.isoformat()
             status["run_seconds"] = round(time.monotonic() - t0, 1)
             status.pop("error", None)
-            if cfg.ev_planner:
-                try:
-                    fcs = getattr(engine, "last_forecasts", {}) or {}
-                    plan = PL.plan_ev(now, PL.read_inputs(ha), fcs.get("price"),
-                                      fcs.get("house"), fcs.get("solar"), cfg.grid_limit_a)
-                    pub.state("ev_plan", plan["state"], {k: v for k, v in plan.items() if k != "state"})
-                    status["ev_plan"] = {k: plan[k] for k in ("state", "needed_kwh", "est_cost_eur",
-                                                              "next_grid_slot", "solar_kwh")}
-                except Exception as exc:
-                    log.error("EV planner failed: %s\n%s", exc, traceback.format_exc())
             pub.state("forecaster_status", "ok", status)
             log.info("cycle done in %.1f s: %s", status["run_seconds"],
                      {c: v["mae"] for c, v in status["scores"].items()})
