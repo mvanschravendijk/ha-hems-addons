@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.1
+- The `ev` (and so `total`) forecast only contains planned charging while a car is plugged in. The EV plan itself is still calculated without a car (as the Jinja planner does) and now has `car_connected`.
+
 ## 0.5.0
 - New components **`ev`** (the add-on EV planner's planned charging per 15 min; 0 when no car is connected) and **`total`** (house + planned EV: what the P1 meter should see without solar), frozen and scored like the others.
 - **Boiler boost planner** (shadow mode): `sensor.hems_dhw_plan`. Whenever the tank would otherwise drop below the rescue level (50 °C), it picks the window before that with the lowest average effective price – the grid price, or the export value for the part covered by forecast solar surplus (after the car). Boosts only from tank ≤ target − 5 K; the weekly disinfection stays where it is. Attributes: `boosts` (time, kWh, average price, cost, solar share, reason), `planned_cost_eur` vs `rule_cost_eur` (the current AIO-block rules over the same horizon), planned `tank` and `dhw_kw` per slot. Nothing is controlled yet.

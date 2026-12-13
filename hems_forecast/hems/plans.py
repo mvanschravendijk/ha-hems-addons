@@ -29,10 +29,13 @@ def make_extras(engine, ha, pub, cfg, status: dict):
         if cfg.ev_planner:
             try:
                 plan = PL.plan_ev(now, inp, price, house, solar, cfg.grid_limit_a)
+                connected = inp["session"] not in ("none", "unknown", "unavailable", "")
+                plan["car_connected"] = connected
                 pub.state("ev_plan", plan["state"], {k: v for k, v in plan.items() if k != "state"})
                 status["ev_plan"] = {k: plan[k] for k in ("state", "needed_kwh", "est_cost_eur",
                                                           "next_grid_slot", "solar_kwh")}
-                if plan.get("ev_kw"):
+                # only a plugged-in car is expected load; a plan without a car is just "what if"
+                if connected and plan.get("ev_kw"):
                     s = pd.Series(plan["ev_kw"], index=pd.date_range(plan["start"], periods=len(plan["ev_kw"]),
                                                                      freq="15min", tz="UTC")) / 4
                     kwh = s.reindex(idx).fillna(0)
