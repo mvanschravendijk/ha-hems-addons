@@ -56,7 +56,8 @@ def make_extras(engine, ha, pub, cfg, status: dict):
                     surplus = (solar["p50"].reindex(idx).fillna(0) - house["p50"]).to_numpy() * 4
                     surplus = surplus - ev["p50"].to_numpy() * 4          # the car uses surplus first
                 res = plan_boosts(idx, hp.last_state["tank_now"], hp.dhw, engine.tz, hp.target,
-                                  hp.rescue_below, pr, surplus, hp.last_state["charging_now"], inp["markup"])
+                                  hp.rescue_below, pr, surplus, hp.last_state["charging_now"], inp["markup"],
+                                  min_rise_k=float(getattr(cfg, "dhw_plan_min_rise_k", 3.0)))
                 planned_eff = float(sum(b["cost_eur"] for b in res["boosts"]))
                 rule = fcs.get("hp_dhw")
                 rule_cost = float((rule["p50"].reindex(idx).fillna(0).to_numpy() * pr).sum()) if rule is not None else None

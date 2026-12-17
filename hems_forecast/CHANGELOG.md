@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.3
+- Boiler planner: new option `dhw_plan_min_rise_k` (default 3 K, was fixed at 5 K) – the planner may start a boost once the tank is this far below the target. With 5 K a tank still at ~53 °C in the cheap night hours could not be boosted, which forced an expensive rescue boost the next morning.
+
 ## 0.5.2
 - Washer/dryer: a run may now contain pauses of up to 1.5 h (the Miele energy counter updates in steps) – runs were split into many small pieces, so kWh, duration and "dryer after washer" were far too low.
 - Band calibration can also narrow a band that was too wide (factor 0.5–5 instead of 1–5), e.g. the price.
