@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.4
+- Boiler planner back to boosts from ≥ 5 K below the target (minimum enforced): the heat pump only starts a hot-water charge below setpoint − hysteresis (57.5 − 5 = 52.5 °C), so boosts from a warmer tank planned by 0.5.3 could not happen.
+
 ## 0.5.3
 - Boiler planner: new option `dhw_plan_min_rise_k` (default 3 K, was fixed at 5 K) – the planner may start a boost once the tank is this far below the target. With 5 K a tank still at ~53 °C in the cheap night hours could not be boosted, which forced an expensive rescue boost the next morning.
 
