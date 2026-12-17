@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+- Washer/dryer: a run may now contain pauses of up to 1.5 h (the Miele energy counter updates in steps) – runs were split into many small pieces, so kWh, duration and "dryer after washer" were far too low.
+- Band calibration can also narrow a band that was too wide (factor 0.5–5 instead of 1–5), e.g. the price.
+- Boiler temperature: minimum band of ±0.5 K growing to ±2.9 K at 48 h (the busy/quiet scenarios often agree exactly).
+
 ## 0.5.1
 - The `ev` (and so `total`) forecast only contains planned charging while a car is plugged in. The EV plan itself is still calculated without a car (as the Jinja planner does) and now has `car_connected`.
 

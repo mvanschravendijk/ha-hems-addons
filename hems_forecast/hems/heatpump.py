@@ -287,7 +287,11 @@ class HeatPumpModel:
                              self.target, charging_now, sc, with_temp=True) for sc in ("calm", "base", "busy")]
         sims = [r[0] for r in runs]
         temps = np.column_stack([r[1].to_numpy() for r in runs])
-        tank_df = pd.DataFrame({"p10": temps.min(axis=1), "p50": temps[:, 1], "p90": temps.max(axis=1)}, index=idx)
+        # minimum band: the scenarios often agree exactly; real uncertainty grows with the lead time
+        lead_h = np.arange(len(idx)) / 4
+        w = 0.5 + 0.05 * lead_h
+        tank_df = pd.DataFrame({"p10": np.minimum(temps.min(axis=1), temps[:, 1] - w), "p50": temps[:, 1],
+                                "p90": np.maximum(temps.max(axis=1), temps[:, 1] + w)}, index=idx)
         arr = np.column_stack([x.to_numpy() for x in sims])
         lo, hi = arr.min(axis=1), arr.max(axis=1)
         dhw_df = pd.DataFrame({"p10": lo, "p50": np.clip(arr[:, 1], lo, hi), "p90": hi}, index=idx)

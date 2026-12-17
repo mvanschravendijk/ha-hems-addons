@@ -191,7 +191,7 @@ class Engine:
         need = need[~np.isnan(need)]
         if len(need) < 96:
             return 1.0
-        return float(np.clip(np.quantile(need, 0.8), 1.0, 5.0))
+        return float(np.clip(np.quantile(need, 0.8), 0.5, 5.0))   # < 1 narrows a band that was too wide
 
     def score(self, now: pd.Timestamp, component: str, act: pd.DataFrame, band: float = 1.0) -> dict:
         """Horizon-shifted forecasts for the last 48 h (dashboard) and

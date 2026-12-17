@@ -41,8 +41,9 @@ class MieleParams:
     n_pairs: int = 0
 
 
-def detect_runs(e: pd.Series, min_kwh: float = 0.01, max_gap: int = 2) -> list[pd.Series]:
-    """Runs = slots with energy, allowing short pauses (≤ max_gap slots) inside a run."""
+def detect_runs(e: pd.Series, min_kwh: float = 0.01, max_gap: int = 6) -> list[pd.Series]:
+    """Runs = slots with energy, allowing pauses (≤ max_gap slots, 1.5 h) inside a run: the Miele
+    energy counter is a cloud value that updates in steps, with gaps in the middle of a program."""
     on = (e.fillna(0) > min_kwh).to_numpy()
     runs, start, last = [], None, None
     for i, v in enumerate(on):
@@ -55,7 +56,7 @@ def detect_runs(e: pd.Series, min_kwh: float = 0.01, max_gap: int = 2) -> list[p
             start = None
     if start is not None:
         runs.append(e.iloc[start:last + 1].fillna(0))
-    return [r for r in runs if r.sum() > 0.1]
+    return [r for r in runs if r.sum() > 0.15]
 
 
 def learn_run(e: pd.Series, days: int = 90) -> RunModel:
