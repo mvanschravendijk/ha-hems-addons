@@ -36,6 +36,10 @@ The first start loads up to `history_days` of history and trains; on the ODROID 
 | `washer_device`, `dryer_device` | Miele status entity per appliance (e.g. `sensor.wasmachine`); empty = derived from the energy sensor's name |
 | `ev_planner` | Run the EV planner (publishes `sensor.hems_ev_plan`; the EV package's controller is not changed) |
 | `grid_limit_a` | Planning limit per phase for house + car (A); the planner keeps charging below it using the house P90 |
+| `dhw_hysteresis` | The controller's DHW hysteresis (K): a charge starts below setpoint − hysteresis. The simulated boost rule uses target − hysteresis − 0.5 |
+| `dhw_base` | Idle DHW setpoint between boosts (°C) |
+| `dhw_plan_targets` | Boost targets the planner may choose from (empty = target − 3, − 1.5, target) |
+| `dhw_start_penalty_eur` | Planner penalty per compressor start (wear), default € 0.10 |
 | `dhw_plan_min_rise_k` | Boiler planner: a boost may start once the tank is this many K below the target (default and minimum 5 = the heat pump's DHW hysteresis; it does not start a charge from a warmer tank) |
 | `regime_dates` | Moments the house behaved differently afterwards (settings changes), ISO format |
 | `solar_incomplete_until` | Before this moment not all inverters were in Home Assistant; sunny slots before it are left out of the house/rest training |

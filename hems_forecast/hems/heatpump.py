@@ -34,6 +34,7 @@ class DhwParams:
     kwh_per_k: float = 0.18            # electricity per kelvin, measured from the bottom of the start dip
     k_per_slot: float = 2.0            # tank heating speed per 15 min after the dip
     dip_k: float = 5.0                 # sensor drop when a charge starts (mixing in the tank)
+    t_ref: float = 51.0                # mean tank temperature of the learned charges (for kWh/K)
     cool_per_hour: list = field(default_factory=lambda: [0.13] * 24)   # K per 15 min, by local hour (weekdays)
     cool_weekend: list = field(default_factory=lambda: [0.13] * 24)    # same for Saturday/Sunday
     cool_busy_delta: list = field(default_factory=lambda: [0.0] * 24)  # extra drop on busy days (bath …)
@@ -115,6 +116,7 @@ def learn_dhw(act: pd.DataFrame, tz: str, since: pd.Timestamp | None, hot_c: flo
         p.dip_k = float(np.clip(dip.median(), 0, 10))
         p.kwh_per_k = float(np.clip((ch.kwh / dT).median(), 0.05, 0.6))
         p.k_per_slot = float(np.clip((dT / ch.rise_slots).median(), 0.5, 6.0))
+        p.t_ref = float(((ch.tmin + ch.t1) / 2).median())
         p.n_charges = int(len(ch))
 
     # --- cooling per local hour (weekdays / weekend) and busy / quiet days, last 6 weeks ---
@@ -315,13 +317,24 @@ def _disinf_offsets(loc: pd.DatetimeIndex, p: DhwParams) -> np.ndarray:
     return off
 
 
+def boost_kwh(p: DhwParams, bottom: float, top: float, temp_coef: float = 0.025) -> float:
+    """Electricity to heat the tank from `bottom` to `top`: the learned kWh/K at the
+    learned charges' mean temperature, rising ~2.5 %/K with the tank temperature
+    (the heat pump's COP falls as the water gets hotter)."""
+    k = max(top - bottom, 0.0)
+    mid = (bottom + top) / 2
+    return k * p.kwh_per_k * max(0.5, 1 + temp_coef * (mid - p.t_ref))
+
+
 def plan_boosts(idx: pd.DatetimeIndex, tank_now: float, p: DhwParams, tz: str, target: float,
                 rescue_below: float, price: np.ndarray, surplus_kw: np.ndarray, charging_now: bool,
-                markup: float, min_rise_k: float = 5.0) -> dict:
-    """Choose the boost moments over the horizon: whenever the tank would otherwise drop below
-    `rescue_below`, boost in the slot window before that with the lowest average effective price
-    (grid price, or the export value for the part covered by forecast solar surplus).
-    Returns energy and tank temperature per slot plus the list of boosts."""
+                markup: float, min_rise_k: float = 5.0, hysteresis: float = 5.0,
+                targets: tuple = (), start_penalty: float = 0.10) -> dict:
+    """Choose the boosts over the horizon. Whenever the tank would otherwise drop below
+    `rescue_below`, pick start slot and target before that with the lowest cost per kWh,
+    counting a fixed penalty per compressor start (wear). A charge can only start when the
+    tank is below target − hysteresis (the heat pump's own rule). Effective price per slot:
+    the grid price, or the export value for the part covered by forecast solar surplus."""
     n = len(idx)
     loc = idx.tz_convert(tz)
     we = np.asarray(loc.dayofweek >= 5)
@@ -331,22 +344,23 @@ def plan_boosts(idx: pd.DatetimeIndex, tank_now: float, p: DhwParams, tz: str, t
     e, temp = np.zeros(n), np.zeros(n)
     boosts = []
     T = tank_now if not np.isnan(tank_now) else target - 5
+    targets = tuple(sorted(set(targets) | {target})) if targets else (target,)
     i = 0
 
     def eff_price(x, per):
         share = min(1.0, max(0.0, surplus_kw[x]) / max(per * 4, 1e-6))
         return price[x] - markup * share, share
 
-    def run_boost(s, T0, reason):
+    def shape(T0, top):
         bottom = T0 - p.dip_k
-        heat_k = max(target - bottom, 0.5)
+        heat_k = max(top - bottom, 0.5)
         nn = 1 + int(np.ceil(heat_k / p.k_per_slot))
-        per = heat_k * p.kwh_per_k / nn
-        return bottom, heat_k, nn, per
+        kwh = boost_kwh(p, bottom, top)
+        return bottom, heat_k, nn, kwh / nn, kwh
 
     if charging_now and T < target - 0.5:          # a charge is running: finish it first
         nn = max(1, int(np.ceil((target - T) / p.k_per_slot)))
-        per = (target - T) * p.kwh_per_k / nn
+        per = boost_kwh(p, T, target) / nn
         rise = (target - T) / nn
         for j in range(min(nn, n)):
             e[j], T = per, min(target, T + rise)
@@ -373,40 +387,47 @@ def plan_boosts(idx: pd.DatetimeIndex, tank_now: float, p: DhwParams, tz: str, t
                     e[j] = p.disinf_profile[dis[j]]
             break
         best = None
-        for s in range(i, r + 1):
-            Ts = traj[s - i] + (cool[s] if dis[s] < 0 else 0)   # temperature at the start of slot s
-            if Ts > target - min_rise_k:
-                continue
-            bottom, heat_k, nn, per = run_boost(s, Ts, "")
-            if (dis[s:min(n, s + nn)] >= 0).any():
-                continue
-            slots = range(s, min(n, s + nn))
-            prices = [eff_price(x, per) for x in slots]
-            avg = float(np.mean([pp for pp, _ in prices]))
-            solar = float(np.mean([sh for _, sh in prices]))
-            if best is None or avg < best[0] - 1e-4 or (abs(avg - best[0]) <= 1e-4):
-                best = (avg, s, Ts, solar)          # ties → the later start (less time at high temperature)
-        if best is None:
-            best = (float(price[r]), r, traj[-1] + cool[r], 0.0)
+        for s_ in range(i, r + 1):
+            Ts = traj[s_ - i] + (cool[s_] if dis[s_] < 0 else 0)   # temperature at the start of slot s_
+            for top in targets:
+                if Ts > top - max(hysteresis, min_rise_k):      # the heat pump would not start
+                    continue
+                bottom, heat_k, nn, per, kwh = shape(Ts, top)
+                if (dis[s_:min(n, s_ + nn)] >= 0).any():
+                    continue
+                slots = range(s_, min(n, s_ + nn))
+                pp = [eff_price(x, per) for x in slots]
+                energy_cost = float(sum(per * q for q, _ in pp))
+                score = (energy_cost + start_penalty) / kwh          # cost per kWh incl. wear
+                solar = float(np.mean([sh for _, sh in pp]))
+                cand = (score, s_, Ts, top, energy_cost, kwh, solar)
+                # ties → the later start and the higher target (fewer starts)
+                if best is None or score < best[0] - 1e-4 or (abs(score - best[0]) <= 1e-4 and (s_, top) >= (best[1], best[3])):
+                    best = cand
+        if best is None:                            # nothing feasible: rescue at r to the main target
+            Ts = traj[-1] + cool[r]
+            bottom, heat_k, nn, per, kwh = shape(Ts, target)
+            best = (0, r, Ts, target, float(sum(per * price[x] for x in range(r, min(n, r + nn)))), kwh, 0.0)
             reason = "rescue"
         else:
-            reason = "solar" if best[3] >= 0.5 else ("rescue" if best[1] == r else "cheap")
-        avg, s, Ts, solar = best
-        for k, j in enumerate(range(i, s)):        # cool down until the boost starts
+            reason = "solar" if best[6] >= 0.5 else ("rescue" if best[1] == r else "cheap")
+        _, s_, Ts, top, energy_cost, kwh, solar = best
+        for k, j in enumerate(range(i, s_)):        # cool down until the boost starts
             temp[j] = traj[k]
             if dis[j] >= 0:
                 e[j] = p.disinf_profile[dis[j]]
-        bottom, heat_k, nn, per = run_boost(s, Ts, reason)
-        T = bottom
+        bottom, heat_k, nn, per, kwh = shape(Ts, top)
+        Tb = bottom
         rise = heat_k / max(nn - 1, 1)
-        for k, j in enumerate(range(s, min(n, s + nn))):
+        for k, j in enumerate(range(s_, min(n, s_ + nn))):
             e[j] = per
-            T = bottom if k == 0 else min(target, T + rise)
-            temp[j] = T
-        boosts.append({"start": idx[s].isoformat(), "time": loc[s].strftime("%a %H:%M"),
-                       "kwh": round(float(heat_k * p.kwh_per_k), 2), "avg_price": round(float(avg), 3),
-                       "cost_eur": round(float(avg * heat_k * p.kwh_per_k), 2), "solar_share": round(float(solar), 2),
+            Tb = bottom if k == 0 else min(top, Tb + rise)
+            temp[j] = Tb
+        boosts.append({"start": idx[s_].isoformat(), "time": loc[s_].strftime("%a %H:%M"),
+                       "target": float(top), "kwh": round(float(kwh), 2),
+                       "avg_price": round(float(energy_cost / kwh), 3) if kwh else None,
+                       "cost_eur": round(float(energy_cost), 2), "solar_share": round(float(solar), 2),
                        "tank_before": round(float(Ts), 1), "reason": reason})
-        T = target
-        i = s + nn
+        T = top
+        i = s_ + nn
     return {"e": e, "temp": temp, "boosts": boosts}

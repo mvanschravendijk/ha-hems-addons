@@ -120,6 +120,8 @@ class Engine:
         out = {}
         for c, cm in self.models.items():
             if isinstance(cm, HeatPumpModel):
+                # rules from the current options (no retrain needed when they change)
+                cm.boost_below, cm.rescue_below, cm.target = self.dhw_rules
                 tank = hist["tank_temp"].dropna()
                 tank_now = float(tank.iloc[-1]) if not tank.empty else float("nan")
                 state = None

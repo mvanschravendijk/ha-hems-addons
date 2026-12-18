@@ -63,7 +63,7 @@ def main():
 
     engine = Engine(store, src, tz, cfg.regime_dates, cfg.history_days, DATA_DIR / "models.pkl",
                     cfg.solar_incomplete_until,
-                    (cfg.dhw_boost_below, cfg.dhw_rescue_below, cfg.dhw_boost_target),
+                    (cfg.dhw_boost_target - cfg.dhw_hysteresis - 0.5, cfg.dhw_rescue_below, cfg.dhw_boost_target),
                     cfg.cheapest_block_sensor)
     status = {"version": VERSION, "sources": src.as_dict(), "last_train": store.get_meta("last_train")}
     last_train_day = store.get_meta("last_train_day")

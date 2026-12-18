@@ -55,9 +55,13 @@ def make_extras(engine, ha, pub, cfg, status: dict):
                 if solar is not None:
                     surplus = (solar["p50"].reindex(idx).fillna(0) - house["p50"]).to_numpy() * 4
                     surplus = surplus - ev["p50"].to_numpy() * 4          # the car uses surplus first
+                hyst = float(getattr(cfg, "dhw_hysteresis", 5.0))
+                tops = tuple(float(x) for x in (getattr(cfg, "dhw_plan_targets", None) or
+                                                (hp.target - 3.0, hp.target - 1.5, hp.target)))
                 res = plan_boosts(idx, hp.last_state["tank_now"], hp.dhw, engine.tz, hp.target,
                                   hp.rescue_below, pr, surplus, hp.last_state["charging_now"], inp["markup"],
-                                  min_rise_k=max(5.0, float(getattr(cfg, "dhw_plan_min_rise_k", 5.0))))
+                                  min_rise_k=hyst, hysteresis=hyst, targets=tops,
+                                  start_penalty=float(getattr(cfg, "dhw_start_penalty_eur", 0.10)))
                 # like-for-like comparison over the same 48 h:
                 #  - both include everything the boiler uses (boosts, rescues, disinfection)
                 #  - solar credit for the planner's boosts (export value for the covered share)

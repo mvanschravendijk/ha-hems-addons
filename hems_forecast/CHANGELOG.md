@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+- Hot water follows the heat pump's DHW hysteresis: new option `dhw_hysteresis` (set it to the value in the controller, e.g. 3). The simulated boost rule becomes "boost in the cheap block when the tank is below target − hysteresis − 0.5" (replaces `dhw_boost_below`), and the planner may only start a boost where the heat pump would actually start a charge.
+- Boiler planner chooses the **target per boost** (`dhw_plan_targets`, default target − 3, − 1.5 and target, e.g. 54.5 / 56 / 57.5 °C), with a **penalty per compressor start** (`dhw_start_penalty_eur`, default € 0.10) and a **cost per degree that rises with the tank temperature** (~2.5 %/K around the learned charges' mean temperature: the COP falls as the water gets hotter). Boosts list their `target`.
+- Option `dhw_base` (idle setpoint, informational for now).
+- Rule options take effect without retraining.
+
 ## 0.5.5
 - Boiler planner cost comparison made like-for-like: the planner's cost now includes the disinfection and any other hot-water energy (before: only its own boosts, while the rules side included the ~7 kWh disinfection), and the difference in tank temperature after 48 h is valued at the average price (`end_state_adjustment_eur`; raw rule cost in `rule_cost_raw_eur`).
 

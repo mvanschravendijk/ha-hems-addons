@@ -1,5 +1,5 @@
 name: HEMS Forecaster
-version: "0.5.5"
+version: "0.6.0"
 slug: hems_forecast
 description: 48-hour energy forecasts (P10/P50/P90, 15-min steps) for house, heat pump, washer/dryer and rest load, published via MQTT
 url: https://github.com/mvanschravendijk/ha-hems-addons
@@ -23,7 +23,10 @@ options:
   dhw_boost_target: 57.5
   presence_trackers: []
   ev_planner: true
-  dhw_plan_min_rise_k: 5
+  dhw_hysteresis: 5
+  dhw_base: 50
+  dhw_plan_targets: []
+  dhw_start_penalty_eur: 0.10
   grid_limit_a: 23
   washer_device: ""
   dryer_device: ""
@@ -53,6 +56,11 @@ schema:
     - str
   ev_planner: bool?
   dhw_plan_min_rise_k: float?
+  dhw_hysteresis: float?
+  dhw_base: float?
+  dhw_plan_targets:
+    - float
+  dhw_start_penalty_eur: float?
   grid_limit_a: float?
   washer_device: str?
   dryer_device: str?
