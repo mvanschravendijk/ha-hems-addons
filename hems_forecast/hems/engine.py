@@ -54,6 +54,10 @@ class Engine:
         self.dhw_target = dhw_rules[2]
         self.dhw_hysteresis = dhw_rules[2] - dhw_rules[0] - 0.5
         self.hysteresis_entity = ""
+        self.cheapest_sensor = cheapest_sensor
+        self.solar_incomplete_until = (pd.Timestamp(solar_incomplete_until).tz_convert("UTC")
+                                       if solar_incomplete_until else None)
+        self.models: dict[str, M.ComponentModel] = M.load(model_path) or {}
 
     def refresh_hysteresis(self, ha):
         """Read the DHW hysteresis from the heat pump entity (if found) and update the rules."""
@@ -66,10 +70,6 @@ class Engine:
         if 0.5 <= v <= 15:
             self.dhw_hysteresis = v
             self.dhw_rules = (self.dhw_target - v - 0.5, self.dhw_rules[1], self.dhw_target)
-        self.cheapest_sensor = cheapest_sensor
-        self.solar_incomplete_until = (pd.Timestamp(solar_incomplete_until).tz_convert("UTC")
-                                       if solar_incomplete_until else None)
-        self.models: dict[str, M.ComponentModel] = M.load(model_path) or {}
 
     def actuals(self, now: pd.Timestamp, days: float) -> pd.DataFrame:
         return component_actuals(self.store, self.src, now - pd.Timedelta(days=days), now)

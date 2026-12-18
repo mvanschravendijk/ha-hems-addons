@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.2
+- Fix: 0.6.1 failed to start (start-up code was split by the new hysteresis function). Skip 0.6.1.
+
 ## 0.6.1
 - The DHW hysteresis is read from the heat pump itself at every run: the `number.*_dhw_hysteresis` entity (BenPru) is found automatically, or set `dhw_hysteresis_entity`. The `dhw_hysteresis` option is only the fallback. Status shows the entity and value.
 
