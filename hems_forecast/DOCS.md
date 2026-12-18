@@ -36,7 +36,8 @@ The first start loads up to `history_days` of history and trains; on the ODROID 
 | `washer_device`, `dryer_device` | Miele status entity per appliance (e.g. `sensor.wasmachine`); empty = derived from the energy sensor's name |
 | `ev_planner` | Run the EV planner (publishes `sensor.hems_ev_plan`; the EV package's controller is not changed) |
 | `grid_limit_a` | Planning limit per phase for house + car (A); the planner keeps charging below it using the house P90 |
-| `dhw_hysteresis` | The controller's DHW hysteresis (K): a charge starts below setpoint − hysteresis. The simulated boost rule uses target − hysteresis − 0.5 |
+| `dhw_hysteresis` | Fallback for the controller's DHW hysteresis (K) if no `number.*_dhw_hysteresis` entity is found: a charge starts below setpoint − hysteresis. The simulated boost rule uses target − hysteresis − 0.5 |
+| `dhw_hysteresis_entity` | Entity with the DHW hysteresis; empty = found automatically (BenPru) and read at every run |
 | `dhw_base` | Idle DHW setpoint between boosts (°C) |
 | `dhw_plan_targets` | Boost targets the planner may choose from (empty = target − 3, − 1.5, target) |
 | `dhw_start_penalty_eur` | Planner penalty per compressor start (wear), default € 0.10 |

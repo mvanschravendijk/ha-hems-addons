@@ -66,6 +66,19 @@ def main():
                     (cfg.dhw_boost_target - cfg.dhw_hysteresis - 0.5, cfg.dhw_rescue_below, cfg.dhw_boost_target),
                     cfg.cheapest_block_sensor)
     status = {"version": VERSION, "sources": src.as_dict(), "last_train": store.get_meta("last_train")}
+
+    # DHW hysteresis straight from the heat pump (BenPru number.*_dhw_hysteresis), else the option
+    hyst_entity = cfg.dhw_hysteresis_entity
+    if not hyst_entity:
+        try:
+            hyst_entity = next((s["entity_id"] for s in ha.get_states()
+                                if s["entity_id"].startswith("number.") and s["entity_id"].endswith("_dhw_hysteresis")), "")
+        except Exception:
+            hyst_entity = ""
+    engine.hysteresis_entity = hyst_entity
+    engine.refresh_hysteresis(ha)
+    status["dhw_hysteresis"] = {"entity": hyst_entity or None, "value": engine.dhw_hysteresis}
+    log.info("DHW hysteresis: %s K (%s)", engine.dhw_hysteresis, hyst_entity or "option dhw_hysteresis")
     last_train_day = store.get_meta("last_train_day")
     # retrain right away after an update or a change of sources (models may be outdated)
     if not engine.models or full or store.get_meta("model_version") != VERSION:

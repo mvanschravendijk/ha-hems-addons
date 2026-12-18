@@ -51,6 +51,21 @@ class Engine:
         self.history_days = history_days
         self.model_path = model_path
         self.dhw_rules = dhw_rules
+        self.dhw_target = dhw_rules[2]
+        self.dhw_hysteresis = dhw_rules[2] - dhw_rules[0] - 0.5
+        self.hysteresis_entity = ""
+
+    def refresh_hysteresis(self, ha):
+        """Read the DHW hysteresis from the heat pump entity (if found) and update the rules."""
+        if ha is None or not self.hysteresis_entity:
+            return
+        try:
+            v = float(ha.get_state(self.hysteresis_entity)["state"])
+        except Exception:
+            return
+        if 0.5 <= v <= 15:
+            self.dhw_hysteresis = v
+            self.dhw_rules = (self.dhw_target - v - 0.5, self.dhw_rules[1], self.dhw_target)
         self.cheapest_sensor = cheapest_sensor
         self.solar_incomplete_until = (pd.Timestamp(solar_incomplete_until).tz_convert("UTC")
                                        if solar_incomplete_until else None)
@@ -113,6 +128,7 @@ class Engine:
 
     # ---------------- forecast cycle ----------------
     def forecast(self, now: pd.Timestamp, ha=None) -> dict[str, pd.DataFrame]:
+        self.refresh_hysteresis(ha)
         issue = now.floor("15min")
         idx = pd.date_range(issue, periods=SLOTS, freq="15min", tz="UTC")
         hist = self.actuals(now, 10)

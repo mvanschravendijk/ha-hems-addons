@@ -55,7 +55,7 @@ def make_extras(engine, ha, pub, cfg, status: dict):
                 if solar is not None:
                     surplus = (solar["p50"].reindex(idx).fillna(0) - house["p50"]).to_numpy() * 4
                     surplus = surplus - ev["p50"].to_numpy() * 4          # the car uses surplus first
-                hyst = float(getattr(cfg, "dhw_hysteresis", 5.0))
+                hyst = float(engine.dhw_hysteresis)
                 tops = tuple(float(x) for x in (getattr(cfg, "dhw_plan_targets", None) or
                                                 (hp.target - 3.0, hp.target - 1.5, hp.target)))
                 res = plan_boosts(idx, hp.last_state["tank_now"], hp.dhw, engine.tz, hp.target,
