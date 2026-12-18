@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.5
+- Boiler planner cost comparison made like-for-like: the planner's cost now includes the disinfection and any other hot-water energy (before: only its own boosts, while the rules side included the ~7 kWh disinfection), and the difference in tank temperature after 48 h is valued at the average price (`end_state_adjustment_eur`; raw rule cost in `rule_cost_raw_eur`).
+
 ## 0.5.4
 - Boiler planner back to boosts from ≥ 5 K below the target (minimum enforced): the heat pump only starts a hot-water charge below setpoint − hysteresis (57.5 − 5 = 52.5 °C), so boosts from a warmer tank planned by 0.5.3 could not happen.
 
